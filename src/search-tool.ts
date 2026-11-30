@@ -4,7 +4,6 @@ import {
 	type ExtensionContext,
 	type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import { Text } from "@earendil-works/pi-tui";
 import { Type, type Static } from "typebox";
 import { SEARCH_PROVIDER_HINT_IDS, type FetchedContent, type Provider, type ProviderContext, type ProviderModel, type SearchProviderHintId, type SearchPlan, type SearchRequest, type SearchResponse } from "./contracts";
 import { toFetchToolError } from "./fetch-errors";
@@ -12,6 +11,7 @@ import { boundUtf8, fetchContent, MAX_FETCH_LENGTH, type FetcherOptions } from "
 import { toolUsage } from "./grounding";
 import { SearchToolError, toSearchToolError } from "./errors";
 import { compactText, sanitizeBlock } from "./render-text";
+import { toolStatus, warningCount, webToolRenderers } from "./tool-rendering";
 import { MAX_SEARCH_ANSWER_LENGTH, normalizeSearchUrl, searchUrlIdentity } from "./search-cleanup";
 import { renderModelUrl, renderSafeUrl } from "./url-rendering";
 import { trimUrlPunctuation } from "./url-text";
@@ -301,41 +301,42 @@ export function renderSearchResponse(response: SearchResponse): string {
 export function renderSearchResult(response: SearchResponse, expanded: boolean, theme: Parameters<NonNullable<ToolDefinition["renderResult"]>>[2]): string {
 	const count = response.results.length;
 	const status = count === 0 ? "No results" : `${count} result${count === 1 ? "" : "s"}`;
+	const sourceContents = response.sourceContents ?? [];
+	const pages = sourceContents.length;
+	if (!expanded) {
+		const fetched = pages === 0 ? "" : ` · ${pages} source page${pages === 1 ? "" : "s"} fetched`;
+		return toolStatus(theme, response.warnings.length > 0 ? "warning" : "success", `Searched · ${status}${warningCount(response.warnings.length)}${fetched}`);
+	}
 	const backend = response.executionModel ?? response.upstreamProvider;
 	const providerLabel = backend === undefined ? response.provider : `${response.provider}/${compactText(backend, 200)}`;
 	const meta = [providerLabel, response.latencyMs === undefined ? undefined : `${response.latencyMs}ms`].filter(Boolean).join(" · ");
 	let text = theme.fg(response.warnings.length > 0 ? "warning" : "success", status);
-	if (response.answer !== undefined) text += `\n${theme.fg("accent", `Provider summary: ${renderAnswerText(response, expanded ? 500 : 220)}`)}`;
+	if (response.answer !== undefined) text += `\n${theme.fg("accent", `Provider summary: ${renderAnswerText(response, 500)}`)}`;
 	if (meta.length > 0) text += theme.fg("muted", ` · ${meta}`);
-	const sourceContents = response.sourceContents ?? [];
-	if (sourceContents.length > 0) text += theme.fg("muted", ` · ${sourceContents.length} source page${sourceContents.length === 1 ? "" : "s"} fetched`);
-	const limit = expanded ? count : Math.min(count, 3);
-	for (const result of response.results.slice(0, limit)) {
+	if (pages > 0) text += theme.fg("muted", ` · ${pages} source page${pages === 1 ? "" : "s"} fetched`);
+	for (const result of response.results) {
 		text += `\n${theme.fg("accent", compactText(result.title ?? result.domain ?? renderSafeUrl(result.url), 180))}`;
 		text += `\n${theme.fg("dim", `  ${renderSafeUrl(result.url)}`)}`;
-		if (expanded && result.domain !== undefined) text += `\n${theme.fg("muted", `  Domain: ${compactText(result.domain, 500)}`)}`;
-		if (expanded && result.sourcePageUrl !== undefined) text += `\n${theme.fg("muted", `  Source page: ${renderSafeUrl(result.sourcePageUrl)}`)}`;
-		if (expanded && result.publishedAt !== undefined) text += `\n${theme.fg("muted", `  Published: ${compactText(result.publishedAt, 100)}`)}`;
-		if (expanded && result.sourceId !== undefined) text += `\n${theme.fg("muted", `  Source ID: ${compactText(result.sourceId, 500)}`)}`;
-		if (result.excerpt !== undefined) text += `\n${theme.fg("muted", `  ${searchExcerptLabel(result.excerptKind)}: ${compactText(result.excerpt, expanded ? 400 : 240)}`)}`;
+		if (result.domain !== undefined) text += `\n${theme.fg("muted", `  Domain: ${compactText(result.domain, 500)}`)}`;
+		if (result.sourcePageUrl !== undefined) text += `\n${theme.fg("muted", `  Source page: ${renderSafeUrl(result.sourcePageUrl)}`)}`;
+		if (result.publishedAt !== undefined) text += `\n${theme.fg("muted", `  Published: ${compactText(result.publishedAt, 100)}`)}`;
+		if (result.sourceId !== undefined) text += `\n${theme.fg("muted", `  Source ID: ${compactText(result.sourceId, 500)}`)}`;
+		if (result.excerpt !== undefined) text += `\n${theme.fg("muted", `  ${searchExcerptLabel(result.excerptKind)}: ${compactText(result.excerpt, 400)}`)}`;
 	}
-	if (!expanded && count > limit) text += `\n${theme.fg("muted", `… ${count - limit} more; expand for details`)}`;
-	if (expanded) {
-		if (sourceContents.length > 0) {
-			text += `\n${theme.fg("toolOutput", "Fetched source pages (untrusted):")}`;
-			for (const page of sourceContents.slice(0, 4)) {
-				const title = compactText(page.title ?? renderSafeUrl(page.url), 180);
-				text += `\n${theme.fg("toolOutput", `  ${title} · ${renderSafeUrl(page.url)} · ${page.content.length} chars`)}`;
-				if (page.content.length > 0) text += `\n${theme.fg("muted", `    ${compactText(page.content, 300)}`)}`;
-			}
-			if (sourceContents.length > 4) text += `\n${theme.fg("muted", `  … ${sourceContents.length - 4} more source pages`)}`;
+	if (pages > 0) {
+		text += `\n${theme.fg("toolOutput", "Fetched source pages (untrusted):")}`;
+		for (const page of sourceContents.slice(0, 4)) {
+			const title = compactText(page.title ?? renderSafeUrl(page.url), 180);
+			text += `\n${theme.fg("toolOutput", `  ${title} · ${renderSafeUrl(page.url)} · ${page.content.length} chars`)}`;
+			if (page.content.length > 0) text += `\n${theme.fg("muted", `    ${compactText(page.content, 300)}`)}`;
 		}
-		for (const warning of response.warnings) text += `\n${theme.fg("warning", `Warning: ${compactText(warning.message, 300)}`)}`;
-		if (response.appliedOptions.length > 0) text += `\n${theme.fg("dim", `Applied: ${response.appliedOptions.map((option) => compactText(option, 100)).join(", ")}`)}`;
-		if (response.requestId !== undefined) text += `\n${theme.fg("dim", `Request ID: ${compactText(response.requestId, 500)}`)}`;
-		const usage = compactUsage(response.usage);
-		if (usage !== undefined) text += `\n${theme.fg("dim", `Usage: ${usage}`)}`;
+		if (pages > 4) text += `\n${theme.fg("muted", `  … ${pages - 4} more source pages`)}`;
 	}
+	for (const warning of response.warnings) text += `\n${theme.fg("warning", `Warning: ${compactText(warning.message, 300)}`)}`;
+	if (response.appliedOptions.length > 0) text += `\n${theme.fg("dim", `Applied: ${response.appliedOptions.map((option) => compactText(option, 100)).join(", ")}`)}`;
+	if (response.requestId !== undefined) text += `\n${theme.fg("dim", `Request ID: ${compactText(response.requestId, 500)}`)}`;
+	const usage = compactUsage(response.usage);
+	if (usage !== undefined) text += `\n${theme.fg("dim", `Usage: ${usage}`)}`;
 	return text;
 }
 
@@ -585,22 +586,15 @@ export function createWebSearchTool(
 				deadlineController.abort();
 			}
 		},
-		renderCall(args, theme) {
-			const mode = args.advanced?.mode ?? "auto";
-			let text = theme.fg("toolTitle", theme.bold("web_search ")) + theme.fg("accent", `"${compactText(args.query, 120)}"`);
-			text += theme.fg("muted", ` · ${mode}`);
-			if (args.advanced?.provider !== undefined) text += theme.fg("dim", ` · ${args.advanced.provider}`);
-			return new Text(text, 0, 0);
-		},
-		renderResult(result, { expanded, isPartial }, theme, context) {
-			if (isPartial) return new Text(theme.fg("warning", "Searching…"), 0, 0);
-			const details = result.details;
-			if (details === undefined) {
-				const content = result.content.find((item) => item.type === "text");
-				return new Text(theme.fg(context.isError ? "error" : "dim", content?.type === "text" ? sanitizeBlock(content.text, 4_000) : "No search output"), 0, 0);
-			}
-			return new Text(renderSearchResult(details, expanded, theme), 0, 0);
-		},
+		...webToolRenderers("Search", "Searching…", (args: WebSearchParams | undefined, theme) => {
+			let text = theme.fg("toolTitle", theme.bold("web_search"));
+			if (typeof args?.query === "string") text += theme.fg("accent", ` "${compactText(args.query, 120)}"`);
+			const mode = args?.advanced?.mode;
+			text += theme.fg("muted", ` · ${typeof mode === "string" ? compactText(mode, 40) : "auto"}`);
+			const provider = args?.advanced?.provider;
+			if (typeof provider === "string") text += theme.fg("dim", ` · ${compactText(provider, 100)}`);
+			return text;
+		}, renderSearchResult),
 	});
 }
 

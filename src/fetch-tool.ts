@@ -1,5 +1,4 @@
 import { defineTool, type ExtensionAPI, type ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { Text } from "@earendil-works/pi-tui";
 import { Type, type Static } from "typebox";
 import type { FetchRequest, FetchedContent } from "./contracts";
 import { toFetchToolError } from "./fetch-errors";
@@ -15,6 +14,7 @@ import {
 } from "./fetcher";
 import { renderModelUrl, renderSafeUrl } from "./url-rendering";
 import { compactText, stripControlText } from "./render-text";
+import { toolStatus, warningCount, webToolRenderers } from "./tool-rendering";
 
 const FetchFormatSchema = Type.Enum(["markdown", "text", "html"] as const, { type: "string" });
 
@@ -97,20 +97,23 @@ export function renderFetchedContent(response: WebFetchDetails, maxBytes = MAX_T
 
 /** Render a compact or expanded fetch result in Pi's TUI. */
 export function renderFetchedResult(response: WebFetchDetails, expanded: boolean, theme: Parameters<NonNullable<ToolDefinition["renderResult"]>>[2]): string {
+	if (!expanded) {
+		const truncated = response.truncated ? " · truncated" : "";
+		const status = response.truncated || response.warnings.length > 0 ? "warning" : "success";
+		return toolStatus(theme, status, `Fetched · ${response.content.length} chars${truncated}${warningCount(response.warnings.length)}`);
+	}
 	const location = response.title === undefined ? renderSafeUrl(response.url, 180) : compactText(response.title, 120);
 	let text = theme.fg(response.warnings.length > 0 ? "warning" : "success", "Fetched") + theme.fg("accent", ` · ${location}`);
 	text += theme.fg("muted", ` · ${response.extraction} · ${response.content.length} chars`);
 	if (response.truncated) text += theme.fg("warning", " · truncated");
-	if (expanded) {
-		text += `\n${theme.fg("dim", fetchMetadata(response).join(" · "))}`;
-		if (response.content.length > 0) {
-			// Control sequences from the page must not reach the terminal; ask for one
-			// extra character so truncation is detected after whitespace compaction.
-			const normalizedContent = compactText(response.content, MAX_FETCH_PREVIEW_CHARS + 1);
-			text += `\n${theme.fg("muted", "Preview (untrusted):")}`;
-			text += `\n${theme.fg("toolOutput", normalizedContent.slice(0, MAX_FETCH_PREVIEW_CHARS))}`;
-			if (normalizedContent.length > MAX_FETCH_PREVIEW_CHARS) text += `\n${theme.fg("warning", "Preview truncated; full content is in tool output.")}`;
-		}
+	text += `\n${theme.fg("dim", fetchMetadata(response).join(" · "))}`;
+	if (response.content.length > 0) {
+		// Control sequences from the page must not reach the terminal; ask for one
+		// extra character so truncation is detected after whitespace compaction.
+		const normalizedContent = compactText(response.content, MAX_FETCH_PREVIEW_CHARS + 1);
+		text += `\n${theme.fg("muted", "Preview (untrusted):")}`;
+		text += `\n${theme.fg("toolOutput", normalizedContent.slice(0, MAX_FETCH_PREVIEW_CHARS))}`;
+		if (normalizedContent.length > MAX_FETCH_PREVIEW_CHARS) text += `\n${theme.fg("warning", "Preview truncated; full content is in tool output.")}`;
 	}
 	return text;
 }
@@ -164,18 +167,11 @@ export function createWebFetchTool(
 				throw toolError;
 			}
 		},
-		renderCall(args, theme) {
-			return new Text(theme.fg("toolTitle", theme.bold("web_fetch ")) + theme.fg("accent", renderSafeUrl(args.url, 180)), 0, 0);
-		},
-		renderResult(result, { expanded, isPartial }, theme, context) {
-			if (isPartial) return new Text(theme.fg("warning", "Fetching…"), 0, 0);
-			const details = result.details;
-			if (details === undefined) {
-				const content = result.content.find((item) => item.type === "text");
-				return new Text(theme.fg(context.isError ? "error" : "dim", content?.type === "text" ? stripControlText(content.text) : "No fetch output"), 0, 0);
-			}
-			return new Text(renderFetchedResult(details, expanded, theme), 0, 0);
-		},
+		...webToolRenderers("Fetch", "Fetching…", (args: WebFetchParams | undefined, theme) => {
+			let text = theme.fg("toolTitle", theme.bold("web_fetch"));
+			if (typeof args?.url === "string") text += theme.fg("accent", ` ${renderSafeUrl(stripControlText(args.url), 180)}`);
+			return text;
+		}, renderFetchedResult),
 	});
 }
 

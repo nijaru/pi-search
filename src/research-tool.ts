@@ -4,7 +4,6 @@ import {
 	type ExtensionContext,
 	type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import { Text } from "@earendil-works/pi-tui";
 import { Type, type Static } from "typebox";
 import type { FetchedContent, Provider, ProviderUsage, ResearchRequest, ResearchResponse, SearchPlan, SearchRequest, SearchResult, SearchWarning } from "./contracts";
 import { validateResearchBudget } from "./contracts";
@@ -19,6 +18,7 @@ import { copySearchExcerpt, searchExcerptLabel } from "./search-excerpt";
 import { finalizeFetchSnapshots } from "./fetch-snapshots";
 import { renderModelUrl, renderSafeUrl } from "./url-rendering";
 import { compactText, sanitizeBlock } from "./render-text";
+import { toolStatus, warningCount, webToolRenderers } from "./tool-rendering";
 import type { SearchProviderHintId } from "./contracts";
 
 /** Full tool schema for a given set of dispatchable provider hints. */
@@ -206,16 +206,21 @@ export function renderResearchResponse(response: ResearchResponse, maxChars = MA
 /** Render the compact/expanded research result shown in Pi's TUI. */
 export function renderResearchResult(response: ResearchResponse, expanded: boolean, theme: Parameters<NonNullable<ToolDefinition["renderResult"]>>[2]): string {
 	const statusColor = response.stopReason === "completed" ? "success" : "warning";
+	const counts = `${response.providerCalls} search${response.providerCalls === 1 ? "" : "es"} · ${response.results.length} result${response.results.length === 1 ? "" : "s"} · ${response.fetched.length} fetched`;
+	const warnings = warningCount(response.warnings.length);
+	if (!expanded) {
+		const failed = response.stopReason === "provider-error";
+		const tone = failed ? "error" : warnings ? "warning" : statusColor;
+		return toolStatus(theme, tone, `Research ${failed ? "failed" : response.stopReason} · ${counts}${warnings}`);
+	}
 	let text = theme.fg(statusColor, `Research ${response.stopReason}`);
 	const backend = response.executionModel ?? response.upstreamProvider;
 	const providerLabel = backend === undefined ? response.provider : `${response.provider}/${compactText(backend, 200)}`;
-	text += theme.fg("muted", ` · ${providerLabel} · ${response.providerCalls} search${response.providerCalls === 1 ? "" : "es"} · ${response.results.length} result${response.results.length === 1 ? "" : "s"} · ${response.fetched.length} fetched`);
-	if (response.warnings.length > 0) text += theme.fg("warning", ` · ${response.warnings.length} warning${response.warnings.length === 1 ? "" : "s"}`);
-	if (expanded) {
-		for (const result of response.results.slice(0, 8)) text += `\n${theme.fg("accent", compactText(result.title ?? result.domain ?? renderSafeUrl(result.url), 160))} ${theme.fg("dim", renderSafeUrl(result.url))}`;
-		for (const page of response.fetched.slice(0, 4)) text += `\n${theme.fg("toolOutput", `${compactText(page.title ?? renderSafeUrl(page.url), 160)} · ${renderSafeUrl(page.url)} · ${page.extraction} · ${page.content.length} chars`)}`;
-		for (const warning of response.warnings) text += `\n${theme.fg("warning", `Warning: ${compactText(warning.message, 300)}`)}`;
-	}
+	text += theme.fg("muted", ` · ${providerLabel} · ${counts}`);
+	if (warnings) text += theme.fg("warning", warnings);
+	for (const result of response.results.slice(0, 8)) text += `\n${theme.fg("accent", compactText(result.title ?? result.domain ?? renderSafeUrl(result.url), 160))} ${theme.fg("dim", renderSafeUrl(result.url))}`;
+	for (const page of response.fetched.slice(0, 4)) text += `\n${theme.fg("toolOutput", `${compactText(page.title ?? renderSafeUrl(page.url), 160)} · ${renderSafeUrl(page.url)} · ${page.extraction} · ${page.content.length} chars`)}`;
+	for (const warning of response.warnings) text += `\n${theme.fg("warning", `Warning: ${compactText(warning.message, 300)}`)}`;
 	return text;
 }
 
@@ -627,19 +632,17 @@ export function createWebResearchTool(
 				throw new SearchToolError("WEB_RESEARCH_UNKNOWN", error instanceof Error ? error.message : "Unknown research failure");
 			}
 		},
-		renderCall(args, theme) {
-			const queryCount = args.queries?.length ?? 1;
-			return new Text(theme.fg("toolTitle", theme.bold("web_research ")) + theme.fg("accent", `"${compactText(args.question, 140)}"`) + theme.fg("muted", ` · ${queryCount} quer${queryCount === 1 ? "y" : "ies"}`), 0, 0);
-		},
-		renderResult(result, { expanded, isPartial }, theme, context) {
-			if (isPartial) return new Text(theme.fg("warning", "Researching…"), 0, 0);
-			const details = result.details;
-			if (details === undefined) {
-				const content = result.content.find((item) => item.type === "text");
-				return new Text(theme.fg(context.isError ? "error" : "dim", content?.type === "text" ? sanitizeBlock(content.text, 4_000) : "No research output"), 0, 0);
+		...webToolRenderers("Research", "Researching…", (args: WebResearchParams | undefined, theme) => {
+			let text = theme.fg("toolTitle", theme.bold("web_research"));
+			if (typeof args?.question === "string") text += theme.fg("accent", ` "${compactText(args.question, 140)}"`);
+			const queries = Array.isArray(args?.queries) ? args.queries : undefined;
+			const queryCount = queries?.length ?? 1;
+			text += theme.fg("muted", ` · ${queryCount} quer${queryCount === 1 ? "y" : "ies"}`);
+			for (const query of queries?.slice(0, 8) ?? []) {
+				if (typeof query === "string") text += `\n${theme.fg("accent", `  Query: ${compactText(query, 140)}`)}`;
 			}
-			return new Text(renderResearchResult(details, expanded, theme), 0, 0);
-		},
+			return text;
+		}, renderResearchResult),
 	});
 }
 

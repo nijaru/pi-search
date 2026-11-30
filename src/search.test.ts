@@ -158,9 +158,9 @@ describe("search boundary", () => {
 		);
 		const rendered = tool.renderResult!(
 			{ content: [{ type: "text", text: failure.message }] } as never,
-			{ expanded: false, isPartial: false },
+			{ expanded: true, isPartial: false },
 			theme,
-			{ isError: true } as never,
+			{ expanded: true, isPartial: false, isError: true, outputPad: 0 } as never,
 		).render(160).join("\n");
 		expect(rendered).not.toContain("\u001b");
 		expect(rendered).toContain("provider failed");
@@ -527,11 +527,9 @@ describe("search boundary", () => {
 		const tool = createWebSearchTool(provider);
 		const result = await tool.execute("call-1", { query: "q" }, undefined, undefined, {} as never);
 		const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text } as never;
-		const context = { isError: false } as never;
-		const collapsed = tool.renderResult!(result, { expanded: false, isPartial: false }, theme, context).render(120).join("\n");
-		const expanded = tool.renderResult!(result, { expanded: true, isPartial: false }, theme, context).render(120).join("\n");
-		expect(collapsed).toContain("2 more; expand for details");
-		expect(collapsed).not.toContain("Source 4");
+		const collapsed = tool.renderResult!(result, { expanded: false, isPartial: false }, theme, { expanded: false, isPartial: false } as never).render(120);
+		const expanded = tool.renderResult!(result, { expanded: true, isPartial: false }, theme, { expanded: true, isPartial: false, args: { query: "q" }, outputPad: 0 } as never).render(120).join("\n");
+		expect(collapsed.map(line => line.trim())).toEqual(["Searched · 5 results"]);
 		expect(expanded).toContain("Source 5");
 	});
 
@@ -587,7 +585,7 @@ describe("search boundary", () => {
 
 		const longUrl = `https://example.com/${"a".repeat(3_000)}`;
 		const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text } as never;
-		const collapsed = renderSearchResult({
+		const expanded = renderSearchResult({
 			...successResponse(),
 			results: [{ ...successResponse().results[0]!, url: longUrl }],
 			answer: {
@@ -596,9 +594,9 @@ describe("search boundary", () => {
 				provider: "brave",
 				citations: [{ url: longUrl }],
 			},
-		}, false, theme);
-		expect(collapsed).toContain("[URL shortened]");
-		expect(collapsed).not.toContain("[unlisted source omitted]");
+		}, true, theme);
+		expect(expanded).toContain("[URL shortened]");
+		expect(expanded).not.toContain("[unlisted source omitted]");
 	});
 
 	it("strips terminal controls from untrusted search evidence", () => {
