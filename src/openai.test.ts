@@ -275,6 +275,27 @@ describe("OpenAIProvider", () => {
 		expect(body?.model).toBe("gpt-5.5");
 	});
 
+	it("does not authenticate another OpenAI candidate after cancellation", async () => {
+		const controller = new AbortController();
+		const attempts: string[] = [];
+		let requests = 0;
+		const luna = { ...model("openai"), id: "gpt-5.6-luna" };
+		const fallback = { ...model("openai"), id: "gpt-5.5" };
+		const provider = createOpenAIProvider({ provider: "openai", fetchImpl: async () => { requests++; return response(payload); } });
+		await expect(provider.search({ query: "q" }, controller.signal, {
+			modelRegistry: {
+				getModels: () => [fallback, luna],
+				getApiKeyAndHeaders: async (requested) => {
+					attempts.push(requested.id);
+					controller.abort();
+					return { ok: false, error: "not configured" };
+				},
+			},
+		})).rejects.toMatchObject({ kind: "canceled" });
+		expect(attempts).toEqual([luna.id]);
+		expect(requests).toBe(0);
+	});
+
 	it("honors an explicit OpenAI search model, including normally excluded models", async () => {
 		let body: Record<string, unknown> | undefined;
 		const selected = { ...model("openai"), id: "gpt-5.6-pro" };

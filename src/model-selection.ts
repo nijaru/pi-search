@@ -15,6 +15,7 @@ interface ModelSelectionOptions {
 	readonly api: string;
 	readonly request: SearchRequest;
 	readonly context: ProviderContext;
+	readonly signal?: AbortSignal;
 	/**
 	 * Allow compatible registry models without a direct-caller active descriptor
 	 * or explicit model pin. Normal search passes registry-only context after
@@ -82,7 +83,8 @@ export async function selectModelExecution(options: ModelSelectionOptions): Prom
 			try {
 				return await authenticate(candidate, registry, options);
 			} catch (error) {
-				if (isProviderError(error) && error.kind === "auth") lastAuthError = error;
+				if (!isProviderError(error) || error.kind !== "auth") throw error;
+				lastAuthError = error;
 			}
 		}
 		if (lastAuthError !== undefined) throw lastAuthError;
@@ -97,7 +99,7 @@ export async function selectModelExecution(options: ModelSelectionOptions): Prom
 }
 
 async function authenticate(model: ProviderModel, registry: NonNullable<ProviderContext["modelRegistry"]>, options: ModelSelectionOptions): Promise<ModelExecution> {
-	const execution = await resolveModelExecution(model, registry, options.searchProvider);
+	const execution = await resolveModelExecution(model, registry, options.searchProvider, options.signal);
 	if (execution === undefined) {
 		throw createProviderError({ provider: options.searchProvider, kind: "auth", fallbackSafe: true, message: `Pi model authentication is not configured for ${model.id}`, retryable: false });
 	}
@@ -105,13 +107,19 @@ async function authenticate(model: ProviderModel, registry: NonNullable<Provider
 }
 
 /** Resolve credentials and routing; callers own model ordering and unavailable-auth policy. */
-export async function resolveModelExecution(model: ProviderModel, registry: NonNullable<ProviderContext["modelRegistry"]>, provider: ProviderId): Promise<ModelExecution | undefined> {
+export async function resolveModelExecution(model: ProviderModel, registry: NonNullable<ProviderContext["modelRegistry"]>, provider: ProviderId, signal?: AbortSignal): Promise<ModelExecution | undefined> {
+	const checkCanceled = () => {
+		if (signal?.aborted) throw createProviderError({ provider, kind: "canceled", message: "Search canceled", retryable: false });
+	};
+	checkCanceled();
 	let auth: ProviderAuthResult;
 	try {
 		auth = await registry.getApiKeyAndHeaders(model);
 	} catch (error) {
+		checkCanceled();
 		throw createProviderError({ provider, kind: "auth", fallbackSafe: true, message: "Pi model authentication could not be resolved", retryable: false, cause: error });
 	}
+	checkCanceled();
 	if (!auth.ok) return;
 	// Match Pi request dispatch: adapters build their URL from the execution model.
 	return { model: auth.baseUrl ? { ...model, baseUrl: auth.baseUrl } : model, auth };

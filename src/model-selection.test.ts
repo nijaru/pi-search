@@ -144,6 +144,24 @@ describe("resolved endpoint routing", () => {
 		expect(calls).toEqual(["second"]);
 	});
 
+	it.each([false, true])("stops probing registry models after cancellation (auth throws: %s)", async (throws) => {
+		const controller = new AbortController();
+		const calls: string[] = [];
+		await expect(selectModelExecution({
+			...options(), signal: controller.signal, allowRegistryFallback: true,
+			context: { modelRegistry: {
+				getModels: () => [catalogModel, { ...catalogModel, id: "next" }],
+				getApiKeyAndHeaders: async (model) => {
+					calls.push(model.id);
+					controller.abort();
+					if (throws) throw new Error("resolver failed");
+					return { ok: false, error: "unavailable" };
+				},
+			} },
+		})).rejects.toMatchObject({ kind: "canceled" });
+		expect(calls).toEqual([catalogModel.id]);
+	});
+
 	it("forwards resolved base URL and env through the tool-boundary shim", async () => {
 		const providerContext = providerContextFromPi(authContext("https://proxy.example/v1", { FOO: "bar" }) as never);
 		const resolved = await providerContext.modelRegistry!.getApiKeyAndHeaders(catalogModel);

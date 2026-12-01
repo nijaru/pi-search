@@ -100,13 +100,21 @@ async function fetchLiveContent(
 	maxResponseBytes: number,
 ): Promise<FetchedContent> {
 	const controller = new AbortController();
-	let timedOut = false;
-	const timeoutId = setTimeout(() => {
-		timedOut = true;
-		controller.abort();
-	}, timeoutMs);
+	const deadline = performance.now() + timeoutMs;
+	const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 	const onAbort = (): void => controller.abort();
 	signal?.addEventListener("abort", onAbort, { once: true });
+	const interruption = (cause?: unknown): SafeFetchError | undefined => {
+		if (signal?.aborted) return new SafeFetchError({ kind: "canceled", message: "Fetch canceled", cause });
+		if (controller.signal.aborted || performance.now() >= deadline) {
+			return new SafeFetchError({ kind: "timeout", message: `Fetch timed out after ${timeoutMs} ms`, retryable: true, cause });
+		}
+	};
+	const completed = (result: FetchedContent): FetchedContent => {
+		const error = interruption();
+		if (error) throw error;
+		return result;
+	};
 
 	try {
 		const xTarget = parseXUrl(normalized.url);
@@ -116,10 +124,10 @@ async function fetchLiveContent(
 		const xMode = xDefaultMode === "direct" ? "direct" : normalized.xMode ?? xDefaultMode;
 		if (normalized.xReplies !== undefined && xMode !== "public") throw new SafeFetchError({ kind: "invalidRequest", message: "X replies require public mode; your direct-only policy must be changed with /search-x public first" });
 		if (xTarget && xMode !== "direct") {
-			return await fetchXContent(xTarget, xMode, normalized, controller.signal, options, maxResponseBytes, xBrowser);
+			return completed(await fetchXContent(xTarget, xMode, normalized, controller.signal, options, maxResponseBytes, xBrowser));
 		}
 		if (parseYouTubeUrl(normalized.url) !== undefined) {
-			return await fetchYouTubeContent(normalized, controller.signal, options, options.now ?? (() => new Date()));
+			return completed(await fetchYouTubeContent(normalized, controller.signal, options, options.now ?? (() => new Date())));
 		}
 		const fetched = await fetchRemoteUrl(normalized.url, {
 			signal: controller.signal,
@@ -171,17 +179,11 @@ async function fetchLiveContent(
 			: documentCandidate
 				? await extractAnyDocContent(bytes, mimeType, finalUrl, controller.signal, options.documentConverter)
 				: await extractWithDeadline(decodeText(bytes, contentType, mimeType), mimeType, normalized, controller.signal);
-		return finishContent(extracted, normalized, {
+		return completed(finishContent(extracted, normalized, {
 			url: url.url.href, ...(contentType ? { contentType } : {}), status: response.status, redirectCount, bytesRead: bytes.byteLength,
-		}, options.now);
+		}, options.now));
 	} catch (error) {
-		if (timedOut && !signal?.aborted && isCanceled(error)) {
-			throw new SafeFetchError({ kind: "timeout", message: `Fetch timed out after ${timeoutMs} ms`, retryable: true, cause: error });
-		}
-		if (signal?.aborted && isCanceled(error)) {
-			throw new SafeFetchError({ kind: "canceled", message: "Fetch canceled", cause: error });
-		}
-		throw mapFetchFailure(error);
+		throw interruption(error) ?? mapFetchFailure(error);
 	} finally {
 		clearTimeout(timeoutId);
 		signal?.removeEventListener("abort", onAbort);
@@ -603,10 +605,6 @@ function isSupportedContentType(mimeType: string): boolean {
 	if (isAnyDocMimeType(mimeType)) return true;
 	if (/^(image|audio|video)\//.test(mimeType)) return false;
 	return mimeType.startsWith("text/") || mimeType === "application/json" || mimeType === "application/xml" || mimeType === "application/javascript" || mimeType === "application/x-javascript" || mimeType === "application/graphql" || mimeType.endsWith("+json") || mimeType.endsWith("+xml");
-}
-
-function isCanceled(error: unknown): boolean {
-	return (error instanceof SafeFetchError && error.kind === "canceled") || (error instanceof Error && /abort|cancell?ed/i.test(error.message));
 }
 
 function mapFetchFailure(error: unknown): SafeFetchError {

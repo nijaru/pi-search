@@ -437,7 +437,7 @@ function searchModelCandidates(
 	return candidates;
 }
 
-async function selectSearchExecution(active: ProviderModel | undefined, registry: ProviderContext["modelRegistry"], request: SearchRequest): Promise<ModelExecution> {
+async function selectSearchExecution(active: ProviderModel | undefined, registry: ProviderContext["modelRegistry"], request: SearchRequest, signal: AbortSignal): Promise<ModelExecution> {
 	const provider = "openai" as const;
 	if (registry === undefined) {
 		throw createProviderError({ provider, kind: "auth", fallbackSafe: true, message: "Pi model authentication is unavailable", retryable: false });
@@ -459,7 +459,7 @@ async function selectSearchExecution(active: ProviderModel | undefined, registry
 	}
 
 	for (const selected of selectedCandidates) {
-		const execution = await resolveModelExecution(selected, registry, provider);
+		const execution = await resolveModelExecution(selected, registry, provider, signal);
 		if (execution !== undefined) return execution;
 		if (request.executionModel !== undefined) {
 			throw createProviderError({ provider, kind: "auth", fallbackSafe: true, message: `Pi model authentication is not configured for ${selected.id}`, retryable: false });
@@ -734,7 +734,7 @@ export class OpenAIProvider implements Provider {
 		if (signal.aborted) {
 			throw createProviderError({ provider: this.id, kind: "canceled", message: "Search canceled", retryable: false });
 		}
-		const execution = await selectSearchExecution(context.model, context.modelRegistry, normalized);
+		const execution = await selectSearchExecution(context.model, context.modelRegistry, normalized, signal);
 		if (signal.aborted) {
 			throw createProviderError({ provider: this.id, kind: "canceled", message: "Search canceled", retryable: false });
 		}

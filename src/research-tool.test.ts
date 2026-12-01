@@ -96,6 +96,20 @@ describe("web_research", () => {
 		expect(result.warnings[0]?.message).toContain("rate limit");
 	});
 
+	it("reports terminal provider failure to Pi without discarding batch details", async () => {
+		const tool = createWebResearchTool(() => provider(true));
+		const result = await tool.execute("research", { question: "main", budget }, undefined, undefined, context());
+		expect(result).toMatchObject({ isError: true, details: { stopReason: "provider-error", providerCalls: 1 } });
+	});
+
+	it("honors cancellation during initial provider resolution", async () => {
+		const controller = new AbortController();
+		await expect(executeResearch({ question: "main", budget }, () => {
+			controller.abort();
+			return provider();
+		}, context(), {}, controller.signal)).rejects.toMatchObject({ code: "WEB_RESEARCH_CANCELED" });
+	});
+
 	it("continues independent queries after a malformed provider response", async () => {
 		let calls = 0;
 		const selected: Provider = {

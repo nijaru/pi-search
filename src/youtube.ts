@@ -196,7 +196,7 @@ export async function extractYouTubeTranscript(url: string, options: YouTubeExtr
 			"--skip-download",
 			"--write-subs",
 			"--write-auto-subs",
-			"--sub-langs", language,
+			`--sub-langs=${language}`,
 			"--sub-format", "vtt",
 			"--output", outputTemplate,
 			"--no-warnings",

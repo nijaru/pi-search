@@ -68,7 +68,7 @@ describe("local YouTube captions", () => {
 		expect(seen.args).toContain("--no-playlist");
 		expect(seen.args).toContain("--skip-download");
 		expect(seen.args).toContain("--write-auto-subs");
-		expect(seen.args?.[seen.args!.indexOf("--sub-langs") + 1]).toBe("en.*");
+		expect(seen.args).toContain("--sub-langs=en.*");
 		const template = String(seen.args?.[seen.args!.indexOf("--output") + 1]);
 		expect(await Bun.file(template.replace("%(ext)s", "en.vtt")).exists()).toBe(false);
 	});

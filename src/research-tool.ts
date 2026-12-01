@@ -329,9 +329,11 @@ export async function executeResearch(
 	try {
 		plan = searchPlan(providerResolver(firstRequest, context));
 	} catch (error) {
+		if (signal?.aborted) throw new SearchToolError("WEB_RESEARCH_CANCELED", "Research canceled");
 		if (error instanceof SearchToolError) throw error;
 		throw new SearchToolError("WEB_RESEARCH_PROVIDER", error instanceof Error ? error.message : "Research provider selection failed");
 	}
+	if (signal?.aborted) throw new SearchToolError("WEB_RESEARCH_CANCELED", "Research canceled");
 	if (normalized.budget.maxEstimatedCostUsd !== undefined && plan.providers[0].profile.estimatedCostUsd === undefined) {
 		throw budgetError("An estimated spending threshold requires a provider with a per-request cost estimate; it cannot guarantee a billing cap");
 	}
@@ -484,7 +486,7 @@ export async function executeResearch(
 				break;
 			}
 			if (deadlineController.signal.aborted || remaining(deadline) <= 1) {
-				stopReason = "deadline";
+				stopReason = signal?.aborted ? "canceled" : "deadline";
 				break;
 			}
 			try {
@@ -555,7 +557,7 @@ export async function executeResearch(
 				}
 				seenUrls.add(fetchIdentity);
 				if (deadlineController.signal.aborted || remaining(deadline) <= 1) {
-					stopReason = "deadline";
+					stopReason = signal?.aborted ? "canceled" : "deadline";
 					break;
 				}
 				stepsCompleted += 1;
@@ -625,6 +627,7 @@ export function createWebResearchTool(
 				return {
 					content: [{ type: "text", text: `${RESEARCH_UNTRUSTED_PREFIX}${renderResearchResponse(response, Math.max(1, params.budget.maxOutputChars - prefixBytes))}` }],
 					details: response,
+					isError: response.stopReason === "provider-error",
 					usage: toolUsage(response.usage),
 				};
 			} catch (error) {

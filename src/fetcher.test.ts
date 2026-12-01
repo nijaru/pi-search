@@ -63,6 +63,19 @@ describe("direct content fetch", () => {
 		expect(result.title).toContain("Ignored title");
 	});
 
+	it("rejects a late result even when the timeout timer has not fired", async () => {
+		await expect(fetchContent(baseRequest, undefined, {
+			lookup: publicLookup,
+			transport: transportFor("evidence", "text/plain"),
+			timeoutMs: 20,
+			now: () => {
+				const end = performance.now() + 25;
+				while (performance.now() < end) { /* simulate synchronous extraction overrun */ }
+				return new Date();
+			},
+		})).rejects.toMatchObject({ kind: "timeout", retryable: true });
+	});
+
 	it("preserves server-provided Markdown without HTML extraction", async () => {
 		const markdown = await fetchContent(
 			{ url: baseRequest.url },

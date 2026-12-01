@@ -148,6 +148,7 @@ export async function executeGroundedSearch(options: GroundedSearchOptions): Pro
 		api: options.api,
 		request: normalized,
 		context: options.context,
+		signal: options.signal,
 		// The router supplies registry-only context for normal search. With no
 		// model pin, use the adapter's compatible registry candidates, not the
 		// active chat descriptor. Direct adapter callers may still supply one.
