@@ -4,6 +4,7 @@ import { createProviderError, isProviderError } from "./errors";
 import type { BraveCapacityTracker } from "./brave";
 import { validateSearchRequest } from "./search";
 import { supportsOpenAISearchModel } from "./openai";
+import { activeNativeBackend, isNativeBackend, matchesNativeModel } from "./model-selection";
 
 /** Off-provider automatic spending; the active provider keeps its own authentication. */
 export type SearchBillingPolicy = "free-only" | "prefer-free" | "allow-configured-metered";
@@ -47,39 +48,24 @@ function unsupportedConstraint(provider: Provider, request: SearchRequest): stri
 	return undefined;
 }
 
-/** Protocol identities keep authentication selection out of model-name heuristics. */
-const MODEL_BACKENDS: Partial<Record<SearchProviderHintId, { provider: string; api: string }>> = {
-	openai: { provider: "openai", api: "openai-responses" },
-	"openai-codex": { provider: "openai-codex", api: "openai-codex-responses" },
-	gemini: { provider: "google", api: "google-generative-ai" },
-	xai: { provider: "xai", api: "openai-responses" },
-	"xai-x": { provider: "xai", api: "openai-responses" },
-	anthropic: { provider: "anthropic", api: "anthropic-messages" },
-	meta: { provider: "meta", api: "openai-responses" },
-};
-
 function activeBackend(context: ExtensionContext, request: SearchRequest): SearchProviderHintId | undefined {
-	const active = context.model;
-	const id = (Object.keys(MODEL_BACKENDS) as SearchProviderHintId[]).find(id => {
-		const backend = MODEL_BACKENDS[id]!;
-		return id !== "xai-x" && active?.provider === backend.provider && active.api === backend.api;
-	});
+	const id = context.model === undefined ? undefined : activeNativeBackend(context.model);
 	return id === "xai" && request.social !== undefined ? "xai-x" : id;
 }
 
 function hasModel(id: SearchProviderHintId, context: ExtensionContext, modelId?: string): boolean {
-	const backend = MODEL_BACKENDS[id];
-	if (backend === undefined) return true;
+	if (!isNativeBackend(id)) return true;
 	return context.modelRegistry.getAvailable().some(model =>
-		model.provider === backend.provider && model.api === backend.api && (modelId === undefined || model.id === modelId)
-		&& (id !== "openai" || supportsOpenAISearchModel(model, modelId !== undefined)));
+		(modelId === undefined || model.id === modelId) && (id === "openai"
+			? supportsOpenAISearchModel(model, modelId !== undefined)
+			: matchesNativeModel(id, model)));
 }
 
 export function createSearchRouter(options: SearchRouterOptions): SearchProviderResolver {
 	const providers = new Map(options.providers.map(provider => [provider.id, provider]));
 	if (providers.size !== options.providers.length) throw new Error("Search providers must have unique identities");
 	if (options.primary !== undefined && !providers.has(options.primary)) throw new Error(`Search provider ${options.primary} is not configured or enabled`);
-	if (options.executionModel !== undefined && (options.primary === undefined || !MODEL_BACKENDS[options.primary])) throw new Error("PI_SEARCH_MODEL requires an explicit model-mediated PI_SEARCH_PROVIDER");
+	if (options.executionModel !== undefined && (options.primary === undefined || !isNativeBackend(options.primary))) throw new Error("PI_SEARCH_MODEL requires an explicit model-mediated PI_SEARCH_PROVIDER");
 	const policy = options.billingPolicy ?? "free-only";
 	const braveAllowed = () => (policy === "allow-configured-metered" || options.braveFreeCapacityConfigured === true) && options.braveCapacity?.canAttempt() !== false;
 

@@ -296,9 +296,9 @@ describe("extension registration", () => {
 		const requests: unknown[] = [];
 		globalThis.fetch = (async (url: unknown, init: RequestInit) => {
 			const body = JSON.parse(String(init.body));
-			requests.push({ url: String(url), authorization: new Headers(init.headers).get("authorization"), model: body.model, tools: body.tools });
+			requests.push({ url: String(url), authorization: new Headers(init.headers).get("authorization"), model: body.model, tools: body.tools, include: body.include });
 			return Response.json({ status: "completed", usage: { input_tokens: 2, output_tokens: 3, total_tokens: 5 }, output: [
-				{ type: "web_search_call", status: "completed", action: { sources: [{ url: "https://example.com/" }] } },
+				{ type: "web_search_call", status: "completed", results: [{ type: "text_result", url: "https://example.com/", snippet: "Retrieved text" }] },
 			] });
 		}) as unknown as typeof fetch;
 		const modelRegistry = {
@@ -306,9 +306,14 @@ describe("extension registration", () => {
 			getApiKeyAndHeaders: async () => ({ ok: true as const, baseUrl: "https://resolved.example/meta/v1", headers: { authorization: "Bearer registry-token" } }),
 		};
 		const { tools } = await register();
-		const result = await tools.get("web_search")!.execute("call", { query: "q" }, undefined, undefined, { model, modelRegistry } as never);
-		expect(requests).toEqual([{ url: "https://resolved.example/meta/v1/responses", authorization: "Bearer registry-token", model: model.id, tools: [{ type: "web_search" }] }]);
-		expect(result.details).toMatchObject({ provider: "meta", executionModel: model.id, results: [{ url: "https://example.com/" }] });
+		const userLocation = { type: "approximate" as const, country: "GB" };
+		const result = await tools.get("web_search")!.execute("call", { query: "q", userLocation, advanced: { searchContextSize: "low" } }, undefined, undefined, { model, modelRegistry } as never);
+		expect(requests).toEqual([{
+			url: "https://resolved.example/meta/v1/responses", authorization: "Bearer registry-token", model: model.id,
+			tools: [{ type: "web_search", search_context_size: "low", user_location: userLocation }], include: ["web_search_call.results"],
+		}]);
+		expect(result.details).toMatchObject({ provider: "meta", executionModel: model.id, results: [{ url: "https://example.com/", excerpt: "Retrieved text", excerptKind: "provider-excerpt" }] });
+		expect(result.details?.appliedOptions).toEqual(expect.arrayContaining(["searchContextSize", "userLocation"]));
 		expect(result.usage).toMatchObject({ totalTokens: 5, cost: { total: 0 } });
 		expect(result.usage?.cost.totalFromProvider).toBeUndefined();
 	});
@@ -318,6 +323,50 @@ describe("extension registration", () => {
 		globalThis.fetch = (async () => Response.json({ costDollars: { total: costUsd }, results: [{ url: "https://example.com/" }] })) as unknown as typeof fetch;
 		const result = await (await register()).search("exa");
 		expect(result.usage?.cost).toMatchObject({ total: costUsd, totalFromProvider: true });
+	});
+
+	it("skips xAI web search before auth when its domain limit cannot satisfy the request", async () => {
+		process.env.EXA_API_KEY = "test-key";
+		process.env.PI_SEARCH_FALLBACK_PROVIDERS = "exa";
+		const model = { id: "grok-chat", provider: "xai", api: "openai-responses", baseUrl: "https://xai.example/v1" };
+		const domains = Array.from({ length: 6 }, (_, i) => `example${i}.com`);
+		const modelRegistry = {
+			getAvailable: () => [model],
+			getApiKeyAndHeaders: async () => { throw new Error("Incompatible xAI backend must not resolve credentials"); },
+		};
+		globalThis.fetch = (async (url: unknown, init: RequestInit) => {
+			expect(String(url)).toBe("https://api.exa.ai/search");
+			expect(JSON.parse(String(init.body)).includeDomains).toEqual(domains);
+			return Response.json({ results: [{ url: "https://example0.com/" }] });
+		}) as unknown as typeof fetch;
+		const { tools } = await register();
+		const search = tools.get("web_search")!;
+		const args = { query: "q", domains: { include: domains } };
+		const ctx = { model, modelRegistry } as never;
+		const result = await search.execute("auto", args, undefined, undefined, ctx);
+		expect(result.details).toMatchObject({ provider: "exa", attemptedProviders: ["exa"] });
+		await expect(search.execute("native", { ...args, advanced: { provider: "native" } }, undefined, undefined, ctx)).rejects.toThrow(/up to 5/);
+	});
+
+	it("uses Claude's native Messages search tool with registry API credentials", async () => {
+		const model = { id: "claude-chat", provider: "anthropic", api: "anthropic-messages", baseUrl: "https://catalog.invalid" };
+		let calls = 0;
+		globalThis.fetch = (async (url: unknown, init: RequestInit) => {
+			calls++;
+			expect(String(url)).toBe("https://resolved.example/v1/messages");
+			expect(new Headers(init.headers).get("x-api-key")).toBe("test-key");
+			expect(JSON.parse(String(init.body))).toMatchObject({ model: model.id, tools: [{ type: "web_search_20250305" }] });
+			return Response.json({ content: [{ type: "web_search_tool_result", content: [{ type: "web_search_result", url: "https://example.com/", title: "Evidence" }] }] });
+		}) as unknown as typeof fetch;
+		const modelRegistry = {
+			getAvailable: () => [model],
+			getApiKeyAndHeaders: async () => ({ ok: true as const, baseUrl: "https://resolved.example", apiKey: "test-key" }),
+		};
+		const { tools } = await register();
+		const result = await tools.get("web_search")!.execute("call", { query: "q" }, undefined, undefined, { model, modelRegistry } as never);
+		expect(result.details).toMatchObject({ provider: "anthropic", executionModel: model.id, results: [{ url: "https://example.com/" }] });
+		expect(result.details?.answer).toBeUndefined();
+		expect(calls).toBe(1);
 	});
 
 	it("falls back from unsupported Anthropic subscription auth before making a native paid request", async () => {

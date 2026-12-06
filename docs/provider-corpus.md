@@ -15,11 +15,10 @@ fan-out in the runtime extension.
 | `rfc-reference` | keyword/reference | `RFC 9110 HTTP Semantics` | include `rfc-editor.org` | At least 2 results, stable HTTP URLs, and excerpts or titles that identify RFC 9110 |
 | `hard-domain-filter` | hard constraint | `web search API documentation` | include `openai.com`, exclude `github.com` | Every returned URL must satisfy both constraints; run only for providers that advertise domain filtering |
 
-The same query text and result limit should be used for every provider in a
-case. Use `maxResults: 5` for the paid comparison to keep result and excerpt
-cost bounded. The `hard-domain-filter` case is not a valid Gemini or Parallel
-request under the current contracts: record that as an unsupported constraint,
-not as a failed quality result.
+Use the same query text and `maxResults: 5` for each provider. This caps
+returned sources, not the provider's internal searches or billing. The
+`hard-domain-filter` case is not a valid Gemini or Parallel request: record it
+as an unsupported constraint, not a failed quality result.
 
 ## Human relevance labels
 
@@ -38,20 +37,18 @@ Report precision among the top 3 results, authoritative-result rate, useful
 excerpt rate, and duplicates separately for each case. Do not collapse these
 into a permanent provider ranking: the winner can differ by role.
 
-These labels exist for debugging a specific case or verifying a contract
-mapping after an adapter change. They are not a quality benchmark: a handful
-of local calls cannot meaningfully measure answer quality, so provider
-quality comparisons defer to current published evaluations (see the
-quality-posture section in [`provider-policy.md`](./provider-policy.md)).
+These labels help debug individual requests and verify adapter contracts. For
+an end-to-end quality comparison, use the methodology in
+[provider evaluation](provider-evaluation.md).
 
 ## Cost worksheet
 
 For every explicit live call, record the provider, mode, result limit, request
 ID, reported search cost, token usage (if any), response status, and observed
-quota headers. Record free-credit eligibility separately from published
-marketing claims. Gemini grounding must record search-query charges and model
-input/output token charges as separate fields. Do not repeat a call only to
-measure latency; retain the one observed latency as context.
+quota headers. Distinguish free-credit eligibility from actual usage. For
+Gemini, record any verified search charges separately from model token charges;
+the grounding query list does not count billed searches. Retain observed
+latency without repeating a smoke call just to time it.
 
 ## Running the normalized checks
 

@@ -14,7 +14,7 @@ import type {
 	SearchWarning,
 } from "./contracts";
 import { createProviderError, isProviderError } from "./errors";
-import { modelAuthHeaders, resolveModelExecution, type ModelExecution } from "./model-selection";
+import { matchesNativeModel, modelAuthHeaders, resolveModelExecution, type ModelExecution } from "./model-selection";
 import { cancelResponseBody, readBoundedResponseText, ResponseBodyTooLargeError } from "./http";
 import { parseProviderRateLimits, retryAfterMsFromHeaders as parseRetryAfter } from "./provider-http";
 import { validateSearchRequest } from "./search";
@@ -199,7 +199,7 @@ function parseHttpUrl(value: unknown): { url: string; sourceUrl?: string; domain
 	};
 }
 
-function candidateFromRecord(value: unknown): SourceCandidate | undefined {
+function candidateFromRecord(value: unknown, provider: ProviderId): SourceCandidate | undefined {
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
 	const record = value as Record<string, unknown>;
 	const parsed = parseHttpUrl(record.url ?? record.image_url ?? record.sourceUrl ?? record.source_website_url);
@@ -216,8 +216,9 @@ function candidateFromRecord(value: unknown): SourceCandidate | undefined {
 		...(sourceUrl === undefined ? {} : { sourceUrl }),
 		...(sourcePageUrl === undefined ? {} : { sourcePageUrl }),
 		...(title === undefined ? {} : { title }),
-		// Responses-compatible source text/captions have no verbatim-page guarantee.
-		...searchExcerpt(excerpt, "provider-text"),
+		// Meta documents its text_result snippet as a retrieved excerpt. Other
+		// Responses-compatible text and captions have no such guarantee.
+		...searchExcerpt(excerpt, provider === "meta" && record.type === "text_result" && optionalString(record.snippet) !== undefined ? "provider-excerpt" : "provider-text"),
 		...(publishedAt === undefined ? {} : { publishedAt }),
 		...(sourceId === undefined ? {} : { sourceId }),
 	};
@@ -366,7 +367,7 @@ function normalizeOpenAIEvidence(payload: unknown, request: SearchRequest, provi
 			for (const group of sourceGroups(record)) {
 				if (!Array.isArray(group)) continue;
 				for (const source of group) {
-					const candidate = candidateFromRecord(source);
+					const candidate = candidateFromRecord(source, provider);
 					if (candidate !== undefined) mergeCandidate(candidates, candidate);
 				}
 			}
@@ -413,7 +414,7 @@ function modelSearchRank(model: ProviderModel): [number, string] {
 }
 
 export function supportsOpenAISearchModel(model: ProviderModel, explicit = false): boolean {
-	return model.provider === "openai" && model.api === "openai-responses" && (explicit || modelSearchRank(model)[0] < 3);
+	return matchesNativeModel("openai", model) && (explicit || modelSearchRank(model)[0] < 3);
 }
 
 function searchModelCandidates(

@@ -51,16 +51,20 @@ Automatic search prefers your active model's provider and authentication:
 | --- | --- |
 | ChatGPT/Codex login | Codex standalone search |
 | OpenAI API GPT | OpenAI Responses web search |
-| Gemini | Google grounding |
+| Gemini Developer API (`google`) | Google Search grounding |
+| Claude Messages API (`anthropic`) | Anthropic server-side web search |
 | Grok | xAI web search, or X search for social constraints |
-| Anthropic / Meta | The matching native adapter, when supported |
+| Meta Responses | Meta web search, when supported |
 | Unsupported or local provider | Compatible approved alternatives |
 
-Provider/API identity, not a model-name guess, determines the native path.
-Automatic native search normally uses the active model; if the adapter excludes
-it from automatic search, it selects an eligible model within the same provider
-and authentication path. Switching chat providers changes the preference; an
-unrelated cached Codex login does not take over.
+Native search runs in a separate request when Pi calls `web_search`; it does
+not enable search inside every chat turn. Routing matches the Pi provider and
+API, not the model name. For example, selecting a Gemini model through
+Antigravity, Vertex AI, or a generic proxy does not activate the `google`
+adapter. A compatible Gemini Developer API model can still be selected
+explicitly with `advanced.provider: "gemini"`. Automatic native routing normally
+uses the active model; OpenAI can select an eligible Responses model when its
+active model is excluded. An unrelated cached login does not take over.
 
 Before dispatch, the extension skips backends that lack required capabilities,
 authentication, or spending admission. After a known-safe rejection it advances
@@ -213,14 +217,12 @@ export X_API_BEARER_TOKEN=...         # explicit official X API search
 
 Native-provider credentials come from Pi's model-registry authentication
 context. Anthropic supports API keys, registry-owned bearer headers, and
-workload identity federation; federation exchanges use the official SDK
-protocol with bounded, cancellable requests. Anthropic Pro/Max subscription
-search is not supported; its tokens are rejected before dispatch. Gemini,
-xAI web/X, Anthropic, and Meta participate in active-provider routing and
-approved native fallback. `PI_SEARCH_PROVIDER` or `advanced.provider` overrides
-the normal preference. Optional `PI_SEARCH_MODEL` or `advanced.executionModel`
-pins a compatible registry model; an explicit backend without a pin uses its
-adapter's compatible registry selection. Pi's `/login xai` subscription flow is supported for Grok web/X search.
+workload identity federation. It uses Claude's basic `web_search_20250305`
+tool, not dynamic filtering. Anthropic Pro/Max subscription search is not
+supported; its tokens are rejected before dispatch. Pi's `/login xai`
+subscription flow is supported for Grok web/X search.
+`PI_SEARCH_MODEL` and `advanced.executionModel` pin a compatible registry
+model for a named backend.
 An explicit `advanced.provider: "native"` requires the active native path and
 disables fallback for that call.
 

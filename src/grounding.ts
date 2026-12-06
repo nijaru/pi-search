@@ -11,7 +11,7 @@ import type {
 	SearchWarning,
 } from "./contracts";
 import { createProviderError, isProviderError } from "./errors";
-import { modelAuthHeaders, selectModelExecution, type ModelExecution } from "./model-selection";
+import { modelAuthHeaders, selectModelExecution, type ModelExecution, type NativeBackendId } from "./model-selection";
 import { postJson, type SearchHttpFetch } from "./provider-http";
 import { validateSearchRequest } from "./search";
 
@@ -109,9 +109,7 @@ export function bearerAuthHeaders(execution: ModelExecution, provider: ProviderI
 }
 
 export interface GroundedSearchOptions {
-	readonly provider: ProviderId;
-	readonly modelProvider: string;
-	readonly api: string;
+	readonly provider: NativeBackendId;
 	readonly request: SearchRequest;
 	readonly signal: AbortSignal;
 	readonly context: ProviderContext;
@@ -144,8 +142,6 @@ export async function executeGroundedSearch(options: GroundedSearchOptions): Pro
 	}
 	const execution = await selectModelExecution({
 		searchProvider: options.provider,
-		modelProvider: options.modelProvider,
-		api: options.api,
 		request: normalized,
 		context: options.context,
 		signal: options.signal,

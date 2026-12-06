@@ -4,15 +4,15 @@ import type {
 	ProviderContext,
 	ProviderModel,
 	ProviderProfile,
-	SearchOption,
 	SearchRequest,
 	SearchResponse,
+	SearchAnswer,
 	SearchResult,
 	SearchWarning,
 } from "./contracts";
 import { createProviderError, isProviderError } from "./errors";
 import { cancelResponseBody } from "./http";
-import { executeGroundedSearch } from "./grounding";
+import { executeGroundedSearch, type GroundingPlan } from "./grounding";
 import { httpSource, objectValue, optionalString, type SearchHttpFetch } from "./provider-http";
 import { hasExplicitHeader, modelAuthHeaders, type ModelExecution } from "./model-selection";
 import { validateSearchRequest } from "./search";
@@ -40,13 +40,7 @@ const profile: ProviderProfile = {
 	costModel: "usage-based",
 };
 
-export interface GeminiRequestPlan {
-	readonly body: Record<string, unknown>;
-	readonly appliedOptions: readonly SearchOption[];
-	readonly warnings: readonly SearchWarning[];
-}
-
-export function buildGeminiRequest(request: SearchRequest): GeminiRequestPlan {
+export function buildGeminiRequest(request: SearchRequest): GroundingPlan {
 	const normalized = validateSearchRequest(request);
 	if (normalized.domains?.include?.length || normalized.domains?.exclude?.length) {
 		throw createProviderError({ provider: "gemini", kind: "unsupported", message: "Gemini grounding does not expose hard domain filters", retryable: false });
@@ -74,7 +68,7 @@ export function buildGeminiRequest(request: SearchRequest): GeminiRequestPlan {
 function isGroundingRedirectUrl(url: string): boolean {
 	try {
 		const parsed = new URL(url);
-		return parsed.protocol === "https:" && parsed.hostname.toLowerCase() === GEMINI_GROUNDING_REDIRECT_HOST && parsed.pathname.startsWith("/grounding-api-redirect/");
+		return parsed.origin === `https://${GEMINI_GROUNDING_REDIRECT_HOST}` && parsed.pathname.startsWith("/grounding-api-redirect/");
 	} catch {
 		return false;
 	}
@@ -104,13 +98,6 @@ function authHeaders(execution: ModelExecution): Readonly<Record<string, string>
 
 async function resolveGroundingUrl(url: string, signal: AbortSignal, fetchImpl: SearchHttpFetch): Promise<string> {
 	if (signal.aborted) throw createProviderError({ provider: "gemini", kind: "canceled", message: "Search canceled", retryable: false });
-	let parsed: URL;
-	try {
-		parsed = new URL(url);
-	} catch {
-		return url;
-	}
-	if (!isGroundingRedirectUrl(url)) return url;
 	const controller = new AbortController();
 	const onAbort = () => controller.abort(signal.reason);
 	const timeoutId = setTimeout(() => controller.abort(new DOMException("Gemini grounding URL resolution timed out", "TimeoutError")), GEMINI_GROUNDING_REDIRECT_TIMEOUT_MS);
@@ -119,7 +106,7 @@ async function resolveGroundingUrl(url: string, signal: AbortSignal, fetchImpl: 
 		const response = await fetchImpl(url, { method: "HEAD", redirect: "manual", signal: controller.signal });
 		const location = response.headers.get("location");
 		await cancelResponseBody(response);
-		if (location === null || location.trim().length === 0) return url;
+		if (response.status < 300 || response.status >= 400 || !location?.trim()) return url;
 		const target = httpSource(new URL(location, url).toString(), "gemini");
 		return target?.url ?? url;
 	} catch (error) {
@@ -132,22 +119,15 @@ async function resolveGroundingUrl(url: string, signal: AbortSignal, fetchImpl: 
 }
 
 async function resolveGroundingUrls(
-	urls: readonly string[],
+	urls: ReadonlySet<string>,
+	resolved: Map<string, string>,
 	signal: AbortSignal,
 	fetchImpl: SearchHttpFetch,
-	concurrency = 4,
-): Promise<Map<string, string>> {
-	const unique = [...new Set(urls)];
-	const resolved = new Map<string, string>();
-	let next = 0;
-	await Promise.all(Array.from({ length: Math.min(concurrency, unique.length) }, async () => {
-		while (next < unique.length) {
-			if (signal.aborted) throw createProviderError({ provider: "gemini", kind: "canceled", message: "Search canceled", retryable: false });
-			const url = unique[next++]!;
-			resolved.set(url, await resolveGroundingUrl(url, signal, fetchImpl));
-		}
+): Promise<void> {
+	const pending = urls.values();
+	await Promise.all(Array.from({ length: Math.min(4, urls.size) }, async () => {
+		for (const url of pending) resolved.set(url, await resolveGroundingUrl(url, signal, fetchImpl));
 	}));
-	return resolved;
 }
 
 function optionalRecord(value: unknown): Record<string, unknown> | undefined {
@@ -179,9 +159,7 @@ async function normalizeGeminiResponse(payload: unknown, request: SearchRequest,
 	}
 }
 
-async function normalizeGeminiEvidence(payload: unknown, request: SearchRequest, signal: AbortSignal, fetchImpl: SearchHttpFetch): Promise<SearchResponse> {
-	const normalized = validateSearchRequest(request);
-	const root = objectValue(payload, "response", "gemini");
+async function normalizeGeminiEvidence(root: Record<string, unknown>, normalized: SearchRequest, signal: AbortSignal, fetchImpl: SearchHttpFetch): Promise<SearchResponse> {
 	if (root.usageMetadata !== undefined) objectValue(root.usageMetadata, "usageMetadata", "gemini");
 	const promptFeedback = root.promptFeedback;
 	if (promptFeedback !== undefined) {
@@ -194,15 +172,13 @@ async function normalizeGeminiEvidence(payload: unknown, request: SearchRequest,
 	if (!Array.isArray(root.candidates)) {
 		throw createProviderError({ provider: "gemini", kind: "malformed", message: "Gemini returned no candidates array", retryable: false });
 	}
-	const results: SearchResult[] = [];
-	const answerParts: string[] = [];
-	const answerCitationUrls = new Set<string>();
+	const results = new Map<string, SearchResult>();
+	let answer: SearchAnswer | undefined;
 	const groundingQueries = new Set<string>();
 	const maxResults = normalized.maxResults ?? 10;
-	const seen = new Set<string>();
 	const warnings: SearchWarning[] = [];
 	let discarded = 0;
-	let redirectAttempts = 0;
+	const redirectTargets = new Map<string, string>();
 	for (const candidateValue of root.candidates) {
 		const candidate = optionalRecord(candidateValue);
 		if (candidate === undefined) {
@@ -213,6 +189,7 @@ async function normalizeGeminiEvidence(payload: unknown, request: SearchRequest,
 		if (finishReason !== undefined && finishReason !== "STOP" && finishReason !== "UNSPECIFIED") {
 			warnings.push({ code: "partial-results", message: `Gemini grounding candidate finished with ${finishReason}` });
 		}
+		const answerParts: string[] = [];
 		const content = optionalRecord(candidate.content);
 		if (candidate.content !== undefined && content === undefined) discarded += 1;
 		if (content !== undefined) {
@@ -221,7 +198,7 @@ async function normalizeGeminiEvidence(payload: unknown, request: SearchRequest,
 				for (const value of parts) {
 					const part = optionalRecord(value);
 					if (part === undefined || (part.text !== undefined && typeof part.text !== "string")) discarded += 1;
-					else if (typeof part.text === "string") answerParts.push(part.text);
+					else if (normalized.answerMode !== "evidence" && answer === undefined && part.thought !== true && typeof part.text === "string") answerParts.push(part.text);
 				}
 			} else if (parts !== undefined) discarded += 1;
 		}
@@ -239,88 +216,67 @@ async function normalizeGeminiEvidence(payload: unknown, request: SearchRequest,
 			if (grounding.groundingChunks !== undefined) discarded += 1;
 			continue;
 		}
-		const planned: Array<{ source: Record<string, unknown>; parsed: { url: string; domain: string }; resolve: boolean }> = [];
-		for (const chunkValue of grounding.groundingChunks) {
-			const chunk = optionalRecord(chunkValue);
+		const pending = new Set<string>();
+		// Preserve chunk indices for citations, even for invalid or non-web chunks.
+		const chunks = grounding.groundingChunks.map((value) => {
+			const chunk = optionalRecord(value);
 			const source = optionalRecord(chunk?.web);
-			if (source === undefined) {
-				if (chunk === undefined || chunk.web !== undefined) discarded += 1;
-				// Keep a slot for every original chunk: supports refer to these indices.
-				planned.push({ source: {}, parsed: { url: "", domain: "" }, resolve: false });
-				continue;
-			}
-			const parsed = httpSource(source.uri ?? source.url, "gemini");
+			const parsed = source === undefined ? undefined : httpSource(source.uri ?? source.url, "gemini");
 			if (parsed === undefined) {
-				discarded += 1;
-				planned.push({ source: {}, parsed: { url: "", domain: "" }, resolve: false });
-				continue;
+				if (chunk === undefined || chunk.web !== undefined) discarded += 1;
+				return undefined;
 			}
-			const resolve = isGroundingRedirectUrl(parsed.url) && redirectAttempts < maxResults;
-			if (resolve) redirectAttempts += 1;
-			planned.push({ source, parsed, resolve });
-		}
-		// Redirect probes are independent; resolve them with bounded concurrency so a
-		// grounded answer cannot spend the whole search deadline on sequential HEADs.
-		const redirectTargets = await resolveGroundingUrls(
-			planned.filter((item) => item.resolve).map((item) => item.parsed.url),
-			signal,
-			fetchImpl,
-		);
-		const chunkUrls: Array<string | undefined> = [];
-		for (const item of planned) {
-			if (item.parsed.url === "") {
-				chunkUrls.push(undefined);
-				continue;
+			if (redirectTargets.size + pending.size < maxResults && !redirectTargets.has(parsed.url) && isGroundingRedirectUrl(parsed.url)) {
+				pending.add(parsed.url);
 			}
-			const canonicalUrl = item.resolve ? (redirectTargets.get(item.parsed.url) ?? item.parsed.url) : item.parsed.url;
-			const canonical = httpSource(canonicalUrl, "gemini");
-			if (canonical === undefined) {
-				discarded += 1;
-				chunkUrls.push(undefined);
-				continue;
-			}
-			chunkUrls.push(canonical.url);
-			if (seen.has(canonical.url)) continue;
-			seen.add(canonical.url);
-			if (results.length < maxResults) {
-				results.push({
+			return { ...parsed, title: optionalString(source?.title, 500) };
+		});
+		// Count distinct probes across the response, not occurrences of the same URL.
+		await resolveGroundingUrls(pending, redirectTargets, signal, fetchImpl);
+		const chunkUrls = chunks.map((chunk) => {
+			if (chunk === undefined) return undefined;
+			const target = redirectTargets.get(chunk.url);
+			const canonical = target === undefined || target === chunk.url ? chunk : httpSource(target, "gemini") ?? chunk;
+			if (results.size < maxResults && !results.has(canonical.url)) {
+				results.set(canonical.url, {
 					url: canonical.url,
-					...(canonical.url === item.parsed.url ? {} : { sourceUrl: item.parsed.url }),
-					title: optionalString(item.source.title, 500),
+					...(canonical.url === chunk.url ? {} : { sourceUrl: chunk.url }),
+					title: chunk.title,
 					domain: canonical.domain,
 					provider: "gemini",
 					searchQuery: normalized.query,
 				});
 			}
-		}
-		if (Array.isArray(grounding.groundingSupports)) {
-			for (const supportValue of grounding.groundingSupports) {
-				if (supportValue === null || typeof supportValue !== "object" || Array.isArray(supportValue)) continue;
-				const indices = (supportValue as Record<string, unknown>).groundingChunkIndices;
+			return canonical.url;
+		});
+		// Candidates are alternative answers. Cite one candidate, never a blend.
+		if (answerParts.length > 0 && Array.isArray(grounding.groundingSupports)) {
+			const cited = new Map<string, SearchResult>();
+			for (const support of grounding.groundingSupports) {
+				const indices = optionalRecord(support)?.groundingChunkIndices;
 				if (!Array.isArray(indices)) continue;
 				for (const index of indices) {
-					if (typeof index === "number" && Number.isInteger(index) && index >= 0) {
-						const url = chunkUrls[index];
-						if (url !== undefined) answerCitationUrls.add(url);
-					}
+					if (typeof index !== "number" || !Number.isInteger(index) || index < 0) continue;
+					const url = chunkUrls[index];
+					const result = url === undefined ? undefined : results.get(url);
+					if (result !== undefined) cited.set(result.url, result);
 				}
+			}
+			const text = answerParts.join(" ").replace(/\s+/g, " ").trim().slice(0, MAX_GEMINI_ANSWER_LENGTH);
+			if (text.length > 0 && cited.size > 0) {
+				answer = { text, contentTrust: "untrusted", provider: "gemini", citations: [...cited.values()].map(({ url, title }) => ({ url, title })) };
 			}
 		}
 	}
-	if (results.length === 0) {
+	if (results.size === 0) {
 		throw createProviderError({ provider: "gemini", kind: "malformed", message: "Gemini returned no parseable grounding URLs", retryable: false });
 	}
 	if (discarded > 0) warnings.push({ code: "partial-results", message: `Gemini discarded ${discarded} malformed grounding entr${discarded === 1 ? "y" : "ies"}` });
-	const answerText = answerParts.join(" ").replace(/\s+/g, " ").trim().slice(0, MAX_GEMINI_ANSWER_LENGTH);
-	const resultByUrl = new Map(results.map((result) => [result.url, result]));
-	const citations = [...answerCitationUrls].map((url) => resultByUrl.get(url)).filter((result): result is SearchResult => result !== undefined).map((result) => ({ url: result.url, ...(result.title === undefined ? {} : { title: result.title }) }));
-	const answer = normalized.answerMode !== "evidence" && answerText.length > 0 && citations.length > 0
-		? { text: answerText, contentTrust: "untrusted" as const, provider: "gemini" as const, citations }
-		: undefined;
+	// Google's query list is attribution metadata, not a count of billed searches.
 	const usageDetails = reportedUsage(root, groundingQueries.size);
 	return {
 		query: normalized.query,
-		results,
+		results: [...results.values()],
 		...(answer === undefined ? {} : { answer }),
 		provider: "gemini",
 		...(optionalString(root.responseId, 500) === undefined ? {} : { requestId: optionalString(root.responseId, 500) }),
@@ -349,8 +305,6 @@ export class GeminiProvider implements Provider {
 		const plan = buildGeminiRequest(normalized);
 		return executeGroundedSearch({
 			provider: this.id,
-			modelProvider: "google",
-			api: "google-generative-ai",
 			request: normalized,
 			signal,
 			context,

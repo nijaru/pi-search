@@ -1,4 +1,4 @@
-import type { ProviderAuthResult, ProviderContext, ProviderHeaders, ProviderId, ProviderModel, SearchRequest } from "./contracts";
+import type { ProviderAuthResult, ProviderContext, ProviderHeaders, ProviderId, ProviderModel, SearchProviderHintId, SearchRequest } from "./contracts";
 import { createProviderError, isProviderError } from "./errors";
 
 export interface ModelExecution {
@@ -6,13 +6,34 @@ export interface ModelExecution {
 	readonly auth: Extract<ProviderAuthResult, { readonly ok: true }>;
 }
 
+// The router and execution selectors must match the same Pi protocol identity.
+const NATIVE_BACKENDS = {
+	openai: { provider: "openai", api: "openai-responses" },
+	"openai-codex": { provider: "openai-codex", api: "openai-codex-responses" },
+	gemini: { provider: "google", api: "google-generative-ai" },
+	xai: { provider: "xai", api: "openai-responses" },
+	"xai-x": { provider: "xai", api: "openai-responses" },
+	anthropic: { provider: "anthropic", api: "anthropic-messages" },
+	meta: { provider: "meta", api: "openai-responses" },
+} as const satisfies Partial<Record<SearchProviderHintId, Pick<ProviderModel, "provider" | "api">>>;
+
+export type NativeBackendId = keyof typeof NATIVE_BACKENDS;
+
+export function isNativeBackend(id: SearchProviderHintId): id is NativeBackendId {
+	return Object.hasOwn(NATIVE_BACKENDS, id);
+}
+
+export function matchesNativeModel(id: NativeBackendId, model: Pick<ProviderModel, "provider" | "api">): boolean {
+	const backend = NATIVE_BACKENDS[id];
+	return model.provider === backend.provider && model.api === backend.api;
+}
+
+export function activeNativeBackend(model: Pick<ProviderModel, "provider" | "api">): NativeBackendId | undefined {
+	return (Object.keys(NATIVE_BACKENDS) as NativeBackendId[]).find(id => id !== "xai-x" && matchesNativeModel(id, model));
+}
+
 interface ModelSelectionOptions {
-	// Provider strings stay open so new native adapters (Anthropic, Meta,
-	// future Responses-family vendors) need no changes here; callers pass
-	// the Pi model-registry `provider`/`api` pair the adapter requires.
-	readonly searchProvider: ProviderId;
-	readonly modelProvider: string;
-	readonly api: string;
+	readonly searchProvider: NativeBackendId;
 	readonly request: SearchRequest;
 	readonly context: ProviderContext;
 	readonly signal?: AbortSignal;
@@ -24,20 +45,14 @@ interface ModelSelectionOptions {
 	readonly allowRegistryFallback?: boolean;
 }
 
-function compatible(model: ProviderModel, options: ModelSelectionOptions): boolean {
-	return model.provider === options.modelProvider && model.api === options.api;
-}
-
 function candidates(options: ModelSelectionOptions): ProviderModel[] {
 	const active = options.context.model === undefined ? [] : [options.context.model];
 	const registry = options.context.modelRegistry?.getModels?.() ?? [];
 	const result: ProviderModel[] = [];
 	const seen = new Set<string>();
 	for (const model of [...active, ...registry]) {
-		if (!compatible(model, options)) continue;
-		const key = `${model.provider}:${model.api}:${model.id}`;
-		if (seen.has(key)) continue;
-		seen.add(key);
+		if (!matchesNativeModel(options.searchProvider, model) || seen.has(model.id)) continue;
+		seen.add(model.id);
 		result.push(model);
 	}
 	return result;

@@ -130,6 +130,36 @@ describe("GeminiProvider", () => {
 		expect(result.answer).toMatchObject({ citations: [{ url: "https://developers.google.com/gemini-api/docs/grounding" }] });
 	});
 
+	it("probes each grounding redirect once and deduplicates by its resolved URL", async () => {
+		const first = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/first";
+		const second = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/second";
+		const probes: string[] = [];
+		const provider = createGeminiProvider({ fetchImpl: async (input, init) => {
+			if (init?.method === "HEAD") {
+				probes.push(String(input));
+				return new Response(null, { status: 302, headers: { location: `https://example.com/${String(input).split("/").at(-1)}` } });
+			}
+			return response({ candidates: [
+				{ groundingMetadata: { groundingChunks: [first, first].map(uri => ({ web: { uri } })) } },
+				{ groundingMetadata: { groundingChunks: [first, second].map(uri => ({ web: { uri } })) } },
+			] });
+		} });
+		const result = await provider.search({ query: "q", maxResults: 2 }, new AbortController().signal, context());
+		expect(probes).toEqual([first, second]);
+		expect(result.results.map(({ url }) => url)).toEqual(["https://example.com/first", "https://example.com/second"]);
+	});
+
+	it("does not blend alternate or thought text into a cited Gemini answer", async () => {
+		const provider = createGeminiProvider({ fetchImpl: async () => response({ candidates: [
+			{ content: { parts: [{ text: "Uncited alternative." }] } },
+			{ content: { parts: [{ text: "Thought summary.", thought: true }, { text: "Cited answer." }] }, groundingMetadata: {
+				groundingChunks: [{ web: { uri: "https://example.com/page" } }], groundingSupports: [{ groundingChunkIndices: [0] }],
+			} },
+		] }) });
+		const result = await provider.search({ query: "q", answerMode: "auto" }, new AbortController().signal, context());
+		expect(result.answer).toMatchObject({ text: "Cited answer.", citations: [{ url: "https://example.com/page" }] });
+	});
+
 	it("keeps the Google grounding URL when canonical resolution fails", async () => {
 		const redirect = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/token";
 		const provider = createGeminiProvider({ fetchImpl: async (_input, init) => {

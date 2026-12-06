@@ -34,11 +34,9 @@ const payload = {
 		{
 			type: "web_search_call",
 			status: "completed",
-			action: {
-				sources: [
-					{ url: "https://example.com/docs", title: "Example docs", snippet: "Release notes." },
-				],
-			},
+			results: [
+				{ type: "text_result", url: "https://example.com/docs", title: "Example docs", snippet: "Release notes." },
+			],
 		},
 	],
 };
@@ -49,6 +47,7 @@ describe("MetaProvider", () => {
 		expect(plan.body).toMatchObject({
 			input: [{ role: "user", content: "latest release" }],
 			tools: [{ type: "web_search" }],
+			include: ["web_search_call.results"],
 			store: false,
 		});
 		expect(plan.appliedOptions).toEqual(["maxResults", "mode"]);
@@ -59,8 +58,8 @@ describe("MetaProvider", () => {
 			.toThrow(/domain filters/);
 		expect(() => buildMetaRequest({ query: "q", dateRange: { from: "2026-01-01" } }))
 			.toThrow(/date/);
-		expect(() => buildMetaRequest({ query: "q", searchContextSize: "high" }))
-			.toThrow(/context/);
+		expect(() => buildMetaRequest({ query: "q", returnTokenBudget: "unlimited" }))
+			.toThrow(/returned-token budget/);
 	});
 
 	it("normalizes OpenAI-shaped responses under the meta provider id", () => {
@@ -76,7 +75,7 @@ describe("MetaProvider", () => {
 				title: "Example docs",
 				domain: "example.com",
 				excerpt: "Release notes.",
-				excerptKind: "provider-text",
+				excerptKind: "provider-excerpt",
 				provider: "meta",
 				searchQuery: "latest release",
 			},
@@ -99,7 +98,7 @@ describe("MetaProvider", () => {
 		const result = await provider.search({ query: "latest release" }, new AbortController().signal, context());
 		expect(seenUrl).toBe("https://api.meta.ai/v1/responses");
 		expect(seenHeaders?.get("authorization")).toBe("Bearer meta-test");
-		expect(seenBody).toMatchObject({ model: "muse-spark-1.3", tools: [{ type: "web_search" }] });
+		expect(seenBody).toMatchObject({ model: "muse-spark-1.3", tools: [{ type: "web_search" }], include: ["web_search_call.results"] });
 		expect(result.executionModel).toBe("muse-spark-1.3");
 	});
 });

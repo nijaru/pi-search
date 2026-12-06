@@ -341,8 +341,6 @@ export class AnthropicProvider implements Provider {
 		try {
 			return await executeGroundedSearch({
 				provider: this.id,
-				modelProvider: "anthropic",
-				api: "anthropic-messages",
 				request: normalized,
 				signal,
 				context,

@@ -59,6 +59,12 @@ describe("search boundary", () => {
 		expect(() => validateSearchRequest({ query: "q", imageSettings: { caption: true } })).toThrow("requires searchContentTypes to include image");
 	});
 
+	it("compares timestamp starts against the full UTC day of a date-only end", () => {
+		const dateRange = { from: "2026-01-02T23:59:59Z", to: "2026-01-02" };
+		expect(validateSearchRequest({ query: "q", dateRange }).dateRange).toEqual(dateRange);
+		expect(() => validateSearchRequest({ query: "q", dateRange: { ...dateRange, from: "2026-01-03T00:00:00Z" } })).toThrow(/not be later/);
+	});
+
 	it("removes empty optional constraints before routing and dispatch", async () => {
 		const request = { query: "q", dateRange: {}, social: {}, imageSettings: {} };
 		const normalized = validateSearchRequest(request);

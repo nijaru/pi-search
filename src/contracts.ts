@@ -126,7 +126,7 @@ export interface ProviderUsage {
 	readonly costUsd?: number;
 	readonly billedUnits?: number;
 	readonly billedUnit?: string;
-	/** Number of provider-side search queries when exposed separately from token usage. */
+	/** Search queries exposed by the provider; not necessarily a billing count. */
 	readonly searchQueries?: number;
 	/** Provider-reported input/prompt token count, when available. */
 	readonly inputTokens?: number;
@@ -199,7 +199,7 @@ export interface DomainFilter {
 	readonly exclude?: readonly string[];
 }
 
-/** Provider-enforced temporal bounds for providers that support them. */
+/** Inclusive temporal bounds. Date-only bounds cover the full UTC day. */
 export interface SearchDateRange {
 	readonly from?: string;
 	readonly to?: string;

@@ -4,14 +4,13 @@ import type {
 	ProviderContext,
 	ProviderModel,
 	ProviderProfile,
-	SearchOption,
 	SearchRequest,
 	SearchResponse,
 	SearchResult,
 	SearchWarning,
 } from "./contracts";
 import { createProviderError, isProviderError } from "./errors";
-import { executeGroundedSearch, tokenUsage } from "./grounding";
+import { executeGroundedSearch, tokenUsage, type GroundingPlan } from "./grounding";
 import { httpSource, objectValue, optionalString, type SearchHttpFetch } from "./provider-http";
 import { modelAuthHeaders, type ModelExecution } from "./model-selection";
 import { validateSearchRequest } from "./search";
@@ -29,30 +28,41 @@ export interface XAIAdapterOptions {
 	readonly maxResponseBytes?: number;
 }
 
-const profiles: Record<XAITool, ProviderProfile> = {
-	web_search: { auth: "modelRegistry", costModel: "usage-based" },
-	x_search: { auth: "modelRegistry", costModel: "usage-based" },
-};
+const profile: ProviderProfile = { auth: "modelRegistry", costModel: "usage-based" };
+const MAX_XAI_WEB_DOMAINS = 5;
 
 function capabilities(tool: XAITool): ProviderCapabilities {
 	return tool === "x_search"
 		? { semantic: true, freshness: true, social: true, dateFilter: true, handleFilter: true, mediaUnderstanding: true, nativeGrounding: true }
-		: { semantic: true, freshness: true, domainFilter: true, nativeGrounding: true };
+		: { semantic: true, freshness: true, domainFilter: true, combinedDomainFilters: false, nativeGrounding: true };
 }
 
-export interface XAIRequestPlan {
-	readonly body: Record<string, unknown>;
-	readonly appliedOptions: readonly SearchOption[];
-	readonly warnings: readonly SearchWarning[];
+function xSearchDateBounds({ from, to }: NonNullable<SearchRequest["dateRange"]>): Record<string, string> {
+	// xAI accepts whole UTC days and makes the upper bound exclusive.
+	if (from?.includes("T") || to?.includes("T")) {
+		throw createProviderError({ provider: "xai-x", kind: "unsupported", message: "xAI X search accepts whole UTC days, not timestamp bounds", retryable: false });
+	}
+	const end = to === undefined ? undefined : new Date(Date.parse(to) + 86_400_000).toISOString().split("T")[0]!;
+	if (end !== undefined && end.length !== 10) {
+		throw createProviderError({ provider: "xai-x", kind: "unsupported", message: "xAI X search cannot represent the exclusive end of this date range", retryable: false });
+	}
+	return { ...(from === undefined ? {} : { from_date: from }), ...(end === undefined ? {} : { to_date: end }) };
 }
 
-export function buildXAIRequest(request: SearchRequest, tool: XAITool): XAIRequestPlan {
+export function buildXAIRequest(request: SearchRequest, tool: XAITool): GroundingPlan {
 	const normalized = validateSearchRequest(request);
 	if (tool === "x_search" && (normalized.domains?.include?.length || normalized.domains?.exclude?.length)) {
 		throw createProviderError({ provider: "xai-x", kind: "unsupported", message: "xAI X search does not accept web domain filters", retryable: false });
 	}
-	if (tool === "web_search" && (normalized.dateRange !== undefined || normalized.social !== undefined)) {
-		throw createProviderError({ provider: "xai", kind: "unsupported", message: "xAI web search does not accept X date, handle, or media constraints", retryable: false });
+	if (tool === "web_search") {
+		if (normalized.dateRange !== undefined || normalized.social !== undefined) {
+			throw createProviderError({ provider: "xai", kind: "unsupported", message: "xAI web search does not accept X date, handle, or media constraints", retryable: false });
+		}
+		const allowed = normalized.domains?.include?.length ?? 0;
+		const excluded = normalized.domains?.exclude?.length ?? 0;
+		if ((allowed > 0 && excluded > 0) || allowed + excluded > MAX_XAI_WEB_DOMAINS) {
+			throw createProviderError({ provider: "xai", kind: "unsupported", message: `xAI web search accepts up to ${MAX_XAI_WEB_DOMAINS} allowed or excluded domains, not both`, retryable: false });
+		}
 	}
 	if (tool === "x_search" && normalized.social?.includeHandles !== undefined && normalized.social.excludeHandles !== undefined) {
 		throw createProviderError({ provider: "xai-x", kind: "unsupported", message: "xAI X search cannot combine included and excluded handles", retryable: false });
@@ -70,8 +80,7 @@ export function buildXAIRequest(request: SearchRequest, tool: XAITool): XAIReque
 	} else {
 		if (normalized.social?.includeHandles !== undefined) searchTool.allowed_x_handles = [...normalized.social.includeHandles];
 		if (normalized.social?.excludeHandles !== undefined) searchTool.excluded_x_handles = [...normalized.social.excludeHandles];
-		if (normalized.dateRange?.from !== undefined) searchTool.from_date = normalized.dateRange.from;
-		if (normalized.dateRange?.to !== undefined) searchTool.to_date = normalized.dateRange.to;
+		if (normalized.dateRange !== undefined) Object.assign(searchTool, xSearchDateBounds(normalized.dateRange));
 		if (normalized.social?.understandImages === true) searchTool.enable_image_understanding = true;
 		if (normalized.social?.understandVideos === true) searchTool.enable_video_understanding = true;
 	}
@@ -225,7 +234,7 @@ function normalizeXAIEvidence(payload: unknown, request: SearchRequest, tool: XA
 export class XAIProvider implements Provider {
 	readonly id: "xai" | "xai-x";
 	readonly capabilities: ProviderCapabilities;
-	readonly profile: ProviderProfile;
+	readonly profile = profile;
 	private readonly tool: XAITool;
 	private readonly endpoint?: string;
 	private readonly fetchImpl: SearchHttpFetch;
@@ -235,10 +244,13 @@ export class XAIProvider implements Provider {
 		this.tool = options.tool;
 		this.id = options.tool === "x_search" ? "xai-x" : "xai";
 		this.capabilities = capabilities(options.tool);
-		this.profile = profiles[options.tool];
 		this.endpoint = options.endpoint;
 		this.fetchImpl = options.fetchImpl ?? (fetch as SearchHttpFetch);
 		this.maxResponseBytes = options.maxResponseBytes ?? DEFAULT_XAI_RESPONSE_BYTES;
+	}
+
+	validateRequest(request: SearchRequest): void {
+		buildXAIRequest(request, this.tool);
 	}
 
 	async search(request: SearchRequest, signal: AbortSignal, context: ProviderContext): Promise<SearchResponse> {
@@ -246,8 +258,6 @@ export class XAIProvider implements Provider {
 		const plan = buildXAIRequest(normalized, this.tool);
 		return executeGroundedSearch({
 			provider: this.id,
-			modelProvider: "xai",
-			api: "openai-responses",
 			request: normalized,
 			signal,
 			context,

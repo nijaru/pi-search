@@ -85,8 +85,18 @@ describe("XAIProvider", () => {
 
 	it("maps bounded X handles, dates, and media options", () => {
 		const plan = buildXAIRequest({ query: "q", dateRange: { from: "2026-01-01", to: "2026-01-02" }, social: { includeHandles: ["@xai"], understandVideos: true } }, "x_search");
-		expect(plan.body).toMatchObject({ tools: [{ type: "x_search", allowed_x_handles: ["xai"], from_date: "2026-01-01", to_date: "2026-01-02", enable_video_understanding: true }] });
+		expect(plan.body).toMatchObject({ tools: [{ type: "x_search", allowed_x_handles: ["xai"], from_date: "2026-01-01", to_date: "2026-01-03", enable_video_understanding: true }] });
 		expect(plan.appliedOptions).toEqual(expect.arrayContaining(["dateRange", "social"]));
+	});
+
+	it("searches an entire day when both inclusive dates are the same", () => {
+		const { body } = buildXAIRequest({ query: "q", dateRange: { from: "2026-12-31", to: "2026-12-31" } }, "x_search");
+		expect(body.tools).toEqual([{ type: "x_search", from_date: "2026-12-31", to_date: "2027-01-01" }]);
+	});
+
+	it("does not truncate timestamp bounds or combine xAI web domain filters", () => {
+		expect(() => buildXAIRequest({ query: "q", dateRange: { from: "2026-01-01T12:00:00Z" } }, "x_search")).toThrow(/whole UTC days/);
+		expect(() => buildXAIRequest({ query: "q", domains: { include: ["example.com"], exclude: ["example.net"] } }, "web_search")).toThrow(/not both/);
 	});
 
 	it("uses an explicitly selected registry xAI model when another model is active", async () => {

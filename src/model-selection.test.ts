@@ -68,9 +68,7 @@ function authContext(baseUrl?: string, env?: Record<string, string>) {
 
 function options(baseUrl?: string, env?: Record<string, string>) {
 	return {
-		searchProvider: "openai",
-		modelProvider: "openai",
-		api: "openai-responses",
+		searchProvider: "openai" as const,
 		request: { query: "test" } as never,
 		context: authContext(baseUrl, env),
 	};

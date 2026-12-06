@@ -126,7 +126,7 @@ contractual concern, not a legal determination. Provider-side ZDR does not
 grant user retention rights; Cloudflare's launch announcement and provider
 table also disagree on Exa's ZDR status.
 
-## DeepSeek Search posture (2026-10-17)
+## DeepSeek Search
 
 DeepSeek exposes two distinct web capabilities. The standalone Search API
 (`POST https://api.deepseek.com/v1/tools/search`) returns structured ranked
@@ -135,22 +135,15 @@ optional publication `date`, `authority`, and a 0–3 `rerank_score`. It accepts
 `count` 1–50, `need_content`, `ori_question`, `localization`, and documented
 operators: `site:`, `-site:`, `lang:`, `after:`, `before:`, quoted phrases, and
 term exclusions. Queries are capped at 128 characters, including operators.
-Pricing is $0.75 per 1K successful requests; the Fetch API is priced the same
-but is not integrated because local `web_fetch` already covers bounded
-extraction without a per-request fee. Server-side tool calls made through
-DeepSeek Harness, Claude Code, or Codex are free until 2026-11-01, after which
-the same per-request rate applies.
+[Published pricing](https://api-docs.deepseek.com/quick_start/pricing/#web-tools-pricing)
+is $0.75 per 1K successful standalone searches. Model-side search and fetch
+do not have a separate tool fee; their results still incur model token costs.
+Pi uses its own local `web_fetch`, not DeepSeek's metered Fetch API.
 
-The Responses API also supports a server-side `web_search` tool, but only for
-`deepseek-v4-pro`. Pi's model catalog exposes DeepSeek solely as
-`openai-completions`, so `selectModelExecution` cannot resolve a
-`deepseek`/`openai-responses` execution model. Registering a model-mediated
-adapter anyway would mean sending a Responses request from a chat-completions
-model record, which the routing contracts exist to prevent. The direct Search
-API also fits this package's evidence-first contract better: it returns
-structured sources rather than an answer whose citations would have to become
-results. Native DeepSeek grounding can be added later if Pi's catalog exposes
-a Responses-API DeepSeek model.
+DeepSeek also offers [server-side web tools](https://api-docs.deepseek.com/guides/web_tools/),
+but this extension implements only standalone Search. Pi 1.8's DeepSeek
+catalog uses `openai-completions`; selecting a DeepSeek chat model does not
+automatically use native grounding or supply the standalone search credential.
 
 The adapter uses the direct-provider credential path (`DEEPSEEK_API_KEY`),
 from the environment or the user credential-command file described in
@@ -165,14 +158,20 @@ Unsupported hard constraints are rejected or surfaced:
   filters; the shared cleanup boundary still enforces returned evidence.
   Their native context size, location, live-access, and content-type controls
   are exposed only when the selected adapter supports them.
-- Gemini grounding has no hard domain-filter contract.
-- xAI web search supports allowed/excluded domains; xAI X search supports
-  bounded handles, ISO date ranges, and opt-in image/video understanding.
+- Gemini uses [GenerateContent grounding](https://ai.google.dev/gemini-api/docs/google-search?generate-content=true),
+  which has no hard domain-filter contract. The grounding query list is
+  attribution metadata, not a billed-search count.
+- [xAI web search](https://docs.x.ai/developers/tools/web-search) accepts up to
+  five allowed or excluded domains, not both. [xAI X search](https://docs.x.ai/developers/tools/x-search)
+  accepts handle filters, whole UTC days, and opt-in image/video understanding.
+  The adapter translates an inclusive end date to xAI's exclusive end date
+  and rejects timestamp bounds rather than rounding them.
 - Anthropic web search supports allowed or blocked domains (not both) and
   user location; tool-result error codes surface instead of empty evidence.
-- Meta web search is Responses-compatible but domain, date, social, context,
-  location, and content-type controls are unverified, so the adapter rejects
-  them and the router only selects Meta for unconstrained queries.
+- [Meta web search](https://dev.meta.ai/docs/search-grounding) returns raw
+  search hits as well as citations and accepts context size and approximate
+  location. The adapter does not expose domain, date, social, token-budget,
+  live-access, or content-type controls.
 - Parallel Search supports include/exclude domain source policies and a lower
   publication-date bound through `advanced_settings.source_policy`; it does not
   support both include and exclude lists together, an upper date bound, or
@@ -224,14 +223,10 @@ perform billed synthesis internally even when the answer is not returned.
 | Parallel Responses (`parallel-responses`) | Implemented behind `PI_SEARCH_ENABLE_PARALLEL_RESPONSES=1`. Maps `searchContextSize` onto the reasoning tier (low/medium/high, default medium; $10–$250 per 1K). Grounded answers arrive as `url_citation` annotations with character spans; results are the cited sources. Not enabled by default: the calling agent already has cheap evidence search (native grounding plus Exa/Brave/Parallel) and `web_fetch`, and synthesizes answers from inspectable evidence at model cost. |
 | Brave Answers (`brave-answers`) | Implemented behind `PI_SEARCH_ENABLE_BRAVE_ANSWERS=1`. Streaming chat-completions with inline citation tags; usage costs are parsed from the `<usage>` tag so per-call cost is reported. Metered $4 per 1K plus $5 per 1M tokens, billed separately from the `BRAVE_API_KEY` free-mode admission that governs Brave search. Requires a Brave plan that includes AI Answers — a Free plan key returns `OPTION_NOT_IN_PLAN` on every request, and the adapter surfaces that detail from Brave's `ErrorResponse`. Research mode is deliberately not exposed in v1: the agent's own `web_research` orchestration covers multi-step depth. |
 
-Per-provider research previously recommended Perplexity as the first
-addition if hard filters are materially needed; that position is now
-second to the synthesis position above — hard filters on a metered
-direct provider must beat what the agent does with native grounding
-plus `web_fetch` before earning a slot. SearXNG should be an explicitly
-configured self-hosted option, never a hidden fallback. Dedicated X
-remains an xAI capability; a general provider returning `x.com` links
-is not equivalent.
+Evaluate new providers against a specific gap, such as hard path filtering or
+self-hosted retrieval. A general provider returning `x.com` links is not a
+substitute for X search with handle and date constraints. See
+[provider evaluation](provider-evaluation.md) for how to compare alternatives.
 
 ## Transient failures
 

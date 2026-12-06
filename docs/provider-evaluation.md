@@ -4,6 +4,37 @@
 ranking. `scripts/provider-eval.ts` measures normalized observations without
 making network calls or judging semantic relevance.
 
+## What to compare
+
+Separate **retrieval quality** (did the results contain the right evidence?)
+from **agent quality** (did the agent find, read, and cite it?).
+[BrowseComp-Plus](https://texttron.github.io/BrowseComp-Plus/) uses a fixed corpus
+with annotated evidence to separate the two. The [Vals Web Search Index](https://www.vals.ai/benchmarks/web_search)
+compares model/tool pairings on finance and legal tasks; compare within a model
+and count page fetches as well as searches. Neither selects a default for Pi.
+Live-web results also risk retrieving published benchmark answers, as
+[Brave's vendor study](https://brave.com/blog/search-api-benchmarks/) illustrates.
+
+For routing or tool-surface changes, compare these paths on the same tasks:
+
+- **Native grounding**: convenient with matching credentials, but model tokens,
+  search actions, and raw source visibility vary by API.
+- **Dedicated search plus selected page reads**: exposes ranked evidence and
+  lets Pi choose the next query after seeing the result. Return compact
+  source records and read deeper on demand, following the
+  [context-engineering guidance](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents).
+- **Planned batches or hosted research**: useful comparisons for independent
+  queries or long synthesis tasks, not substitutes for a single lookup. The
+  local `web_research` tool executes a caller's fixed batch; it does not
+  adapt its plan to what it finds.
+
+Hold the main model, task set, wall-time limit, and evidence budget fixed.
+Use held-out tasks from the workflows that matter, including fresh releases,
+exact filters, primary-source lookups, and questions that need follow-up.
+Grade claim support and coverage separately from answer correctness. Track
+end-to-end latency, context bytes, tool calls, and reported cost; leave unknown
+cost unknown. No live provider ranking was established by the code review.
+
 ## Metrics
 
 The evaluator reports, per case and provider:

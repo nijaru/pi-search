@@ -283,8 +283,6 @@ export class CodexProvider implements Provider {
 		const plan = buildCodexRequest(normalized);
 		return executeGroundedSearch({
 			provider: this.id,
-			modelProvider: "openai-codex",
-			api: "openai-codex-responses",
 			request: normalized,
 			signal,
 			context,

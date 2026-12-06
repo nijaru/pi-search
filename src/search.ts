@@ -91,7 +91,14 @@ function normalizeDateRange(value: SearchRequest["dateRange"]): SearchRequest["d
 	if (typeof value !== "object" || value === null || Array.isArray(value)) throw invalidRequest("Search dateRange must be an object");
 	const from = normalizeDate(value.from, "dateRange.from");
 	const to = normalizeDate(value.to, "dateRange.to");
-	if (from !== undefined && to !== undefined && Date.parse(from) > Date.parse(to)) throw invalidRequest("Search dateRange.from must not be later than dateRange.to");
+	if (from !== undefined && to !== undefined) {
+		const start = Date.parse(from);
+		const end = Date.parse(to);
+		// A date-only upper bound includes the whole UTC day, not just midnight.
+		if (to.includes("T") ? start > end : start >= end + 86_400_000) {
+			throw invalidRequest("Search dateRange.from must not be later than dateRange.to");
+		}
+	}
 	if (from === undefined && to === undefined) return undefined;
 	return { ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }) };
 }
