@@ -54,7 +54,7 @@ not be inferred from result counts.
 ## Workflow
 
 Use the small, repeatable corpus in [`provider-corpus.md`](./provider-corpus.md)
-for the current Brave/Exa/Parallel/Gemini comparison. It is deliberately
+for the Brave/Exa/Parallel comparison. It is deliberately
 small and must not become runtime fan-out.
 
 1. Define or select a small task corpus by role: native general search,

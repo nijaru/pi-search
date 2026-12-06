@@ -28,6 +28,8 @@ export { ANTHROPIC_VERSION } from "./anthropic-auth";
 export const ANTHROPIC_WEB_SEARCH_TOOL = "web_search_20250305";
 export const DEFAULT_ANTHROPIC_RESPONSE_BYTES = 4 * 1024 * 1024;
 const MAX_ANTHROPIC_ANSWER_LENGTH = 8_000;
+// Preserve the previous default ceiling without coupling it to the source limit.
+const MAX_ANTHROPIC_SEARCH_USES = 10;
 
 export interface AnthropicAdapterOptions {
 	readonly endpoint?: string;
@@ -100,7 +102,7 @@ export function buildAnthropicRequest(request: SearchRequest, toolType = ANTHROP
 			tools: [{
 				type: toolType,
 				name: "web_search",
-				max_uses: Math.min(Math.max(1, normalized.maxResults ?? 5), 10),
+				max_uses: MAX_ANTHROPIC_SEARCH_USES,
 				...(normalized.domains?.include?.length ? { allowed_domains: [...normalized.domains.include] } : {}),
 				...(normalized.domains?.exclude?.length ? { blocked_domains: [...normalized.domains.exclude] } : {}),
 				...(normalized.userLocation === undefined ? {} : {
@@ -140,12 +142,12 @@ function candidateFromUrl(url: unknown, title: unknown): AnthropicCandidate | un
 	return { url: parsed.url, ...(cleanTitle === undefined ? {} : { title: cleanTitle }) };
 }
 
-function throwResultError(code: unknown): never {
+function searchResultError(code: unknown) {
 	const errorCode = optionalString(code, 100) ?? "unknown";
 	// Search errors can still follow billed model tokens or successful searches.
 	// Retryability is not evidence that a paid fallback is safe.
 	const retryable = errorCode === "too_many_requests" || errorCode === "unavailable";
-	throw createProviderError({
+	return createProviderError({
 		provider: "anthropic",
 		kind: errorCode === "too_many_requests" ? "rateLimit" : errorCode === "unavailable" ? "unavailable" : "http",
 		message: `Anthropic web search returned an error result (${errorCode})`,
@@ -177,7 +179,7 @@ export function normalizeAnthropicResponse(payload: unknown, request: SearchRequ
 	} catch (error) {
 		if (!isProviderError(error)) throw error;
 		const root = objectValue(payload, "response", "anthropic");
-		throw createProviderError({ ...error, message: error.message, usage: reportedUsage(root), fallbackSafe: false, cause: error });
+		throw createProviderError({ ...error, message: error.message, requestId: optionalString(root.id, 500), usage: error.usage ?? reportedUsage(root), fallbackSafe: false, cause: error });
 	}
 }
 
@@ -191,9 +193,8 @@ function normalizeEvidence(payload: unknown, request: SearchRequest): SearchResp
 	if (stopReason === "refusal") {
 		throw createProviderError({ provider: "anthropic", kind: "http", message: "Anthropic refused the search request", retryable: false });
 	}
-	if (stopReason === "pause_turn") {
-		throw createProviderError({ provider: "anthropic", kind: "unavailable", message: "Anthropic paused the search turn; retry as a new call", retryable: true });
-	}
+	const paused = stopReason === "pause_turn";
+	let searchFailure: ReturnType<typeof searchResultError> | undefined;
 	const candidates = new Map<string, AnthropicCandidate>();
 	const answerParts: string[] = [];
 	const answerCitationUrls = new Set<string>();
@@ -206,7 +207,7 @@ function normalizeEvidence(payload: unknown, request: SearchRequest): SearchResp
 		candidates.set(candidate.url, {
 			...current,
 			...(current.title === undefined && candidate.title !== undefined ? { title: candidate.title } : {}),
-			...copySearchExcerpt(current.excerpt === undefined ? candidate : current),
+			...copySearchExcerpt(current.excerpt === undefined || (current.excerptKind === "provider-text" && candidate.excerptKind === "provider-excerpt") ? candidate : current),
 		});
 	};
 	let searchQueries = 0;
@@ -228,7 +229,10 @@ function normalizeEvidence(payload: unknown, request: SearchRequest): SearchResp
 				// Docs name this `web_search_tool_result_error`; the bare
 				// error_code check keeps unknown variants from surfacing
 				// as a misleading empty-evidence error.
-				if (record.type === "web_search_tool_result_error" || record.error_code !== undefined) throwResultError(record.error_code);
+				if (record.type === "web_search_tool_result_error" || record.error_code !== undefined) {
+					searchFailure ??= searchResultError(record.error_code);
+					continue;
+				}
 			}
 			if (!Array.isArray(content)) {
 				discarded += 1;
@@ -240,9 +244,11 @@ function normalizeEvidence(payload: unknown, request: SearchRequest): SearchResp
 					continue;
 				}
 				const item = itemValue as Record<string, unknown>;
-				if (item.type === "web_search_tool_result_error") throwResultError(item.error_code);
 				// Error results may also arrive bare, without a wrapper type.
-				if (item.error_code !== undefined && item.url === undefined) throwResultError(item.error_code);
+				if (item.type === "web_search_tool_result_error" || (item.error_code !== undefined && item.url === undefined)) {
+					searchFailure ??= searchResultError(item.error_code);
+					continue;
+				}
 				const candidate = candidateFromUrl(item.url, item.title);
 				if (candidate === undefined) {
 					discarded += 1;
@@ -269,13 +275,21 @@ function normalizeEvidence(payload: unknown, request: SearchRequest): SearchResp
 					discarded += 1;
 					continue;
 				}
-				merge(candidate);
+				// The documented citation field is retrieved text, unlike Claude's
+				// answer block or an unspecified snippet from a compatible proxy.
+				const excerpt = citation.type === "web_search_result_location" ? optionalString(citation.cited_text, 150) : undefined;
+				merge({ ...candidate, ...searchExcerpt(excerpt, "provider-excerpt") });
 				answerCitationUrls.add(candidate.url);
 			}
 		}
 	}
+	const usage = reportedUsage(root, searchQueries);
+	if (paused && searchFailure === undefined) {
+		searchFailure = createProviderError({ provider: "anthropic", kind: "unavailable", message: "Anthropic paused the search turn", retryable: true });
+	}
 	if (candidates.size === 0) {
-		throw createProviderError({ provider: "anthropic", kind: "malformed", message: "Anthropic web search returned no inspectable HTTP sources", retryable: false });
+		const failure = searchFailure ?? createProviderError({ provider: "anthropic", kind: "malformed", message: "Anthropic web search returned no inspectable HTTP sources", retryable: false });
+		throw createProviderError({ ...failure, message: failure.message, usage });
 	}
 	const ordered = [...candidates.values()]
 		.sort((left, right) => Number(answerCitationUrls.has(right.url)) - Number(answerCitationUrls.has(left.url)))
@@ -295,13 +309,13 @@ function normalizeEvidence(payload: unknown, request: SearchRequest): SearchResp
 	const citations = results
 		.filter((result) => answerCitationUrls.has(result.url))
 		.map((result) => ({ url: result.url, ...(result.title === undefined ? {} : { title: result.title }) }));
-	const answer = normalized.answerMode !== "evidence" && answerText.length > 0 && citations.length > 0
+	const incomplete = searchFailure !== undefined || stopReason === "max_tokens";
+	const answer = !incomplete && normalized.answerMode !== "evidence" && answerText.length > 0 && citations.length > 0
 		? { text: answerText, contentTrust: "untrusted" as const, provider: "anthropic" as const, citations }
 		: undefined;
-	const usageDetails = reportedUsage(root, searchQueries);
-	const warnings: SearchWarning[] = discarded > 0
-		? [{ code: "partial-results", message: `Anthropic discarded ${discarded} malformed result entr${discarded === 1 ? "y" : "ies"}` }]
-		: [];
+	const warnings: SearchWarning[] = [];
+	if (incomplete) warnings.push({ code: "partial-results", message: searchFailure?.message ?? "Anthropic reached its output token limit" });
+	if (discarded > 0) warnings.push({ code: "partial-results", message: `Anthropic discarded ${discarded} malformed result entr${discarded === 1 ? "y" : "ies"}` });
 	return {
 		query: normalized.query,
 		results,
@@ -310,7 +324,7 @@ function normalizeEvidence(payload: unknown, request: SearchRequest): SearchResp
 		appliedOptions: [],
 		warnings,
 		...(optionalString(root.id, 500) === undefined ? {} : { requestId: optionalString(root.id, 500) }),
-		...(usageDetails === undefined ? {} : { usage: usageDetails }),
+		...(usage === undefined ? {} : { usage }),
 	};
 }
 

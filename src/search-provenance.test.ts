@@ -93,7 +93,7 @@ describe("adapter evidence provenance through executeSearch", () => {
 		expect(response.answer?.citations).toContainEqual({ url, sourceId: "turn0search0", ...(field === "caption" ? { title: "Opaque source text" } : {}) });
 	});
 
-	it("keeps Anthropic citation/answer text out of source excerpts and preserves source text through merging", async () => {
+	it("keeps arbitrary Anthropic citation data and answer text out of source excerpts", async () => {
 		const provider = createAnthropicProvider({ fetchImpl: fetchJson({ content: [
 			{ type: "text", text: answer, citations: [{ url, cited_text: "Generated cited text" }] },
 			{ type: "web_search_tool_result", content: [{ url, encrypted_content: "opaque", snippet: "Provider text" }, { url: `${url}/encrypted`, encrypted_content: "not readable evidence" }] },
@@ -102,6 +102,16 @@ describe("adapter evidence provenance through executeSearch", () => {
 		expect(response.results[0]).toMatchObject({ url, excerpt: "Provider text", excerptKind: "provider-text" });
 		expect(response.results[1]).not.toHaveProperty("excerpt");
 		expect(response.answer).toMatchObject({ text: answer, citations: [{ url }] });
+	});
+
+	it("keeps the documented Anthropic excerpt in evidence-only output", async () => {
+		const provider = createAnthropicProvider({ fetchImpl: fetchJson({ content: [
+			{ type: "web_search_tool_result", content: [{ type: "web_search_result", url, snippet: "Origin unspecified", encrypted_content: "opaque" }] },
+			{ type: "text", text: answer, citations: [{ type: "web_search_result_location", url, cited_text: "The cited source excerpt." }] },
+		] }) });
+		const response = await executeSearch(provider, { query, answerMode: "evidence" }, { context: context("anthropic", "anthropic-messages") });
+		expect(response.results[0]).toMatchObject({ url, excerpt: "The cited source excerpt.", excerptKind: "provider-excerpt" });
+		expect(response.answer).toBeUndefined();
 	});
 
 	it("does not claim Brave answer-tag snippets are fetched or verbatim page content", async () => {

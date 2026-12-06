@@ -7,6 +7,7 @@ import type {
 	ProviderProfile,
 	ProviderUsage,
 	SearchExcerpt,
+	SearchCitation,
 	SearchOption,
 	SearchRequest,
 	SearchResponse,
@@ -231,15 +232,7 @@ function annotationCandidate(value: unknown): SourceCandidate | undefined {
 	const parsed = parseHttpUrl(annotation.url);
 	if (parsed === undefined) return undefined;
 	const title = optionalString(annotation.title, MAX_SOURCE_TITLE_LENGTH);
-	const startIndex = optionalNonNegativeNumber(annotation.start_index);
-	const endIndex = optionalNonNegativeNumber(annotation.end_index);
-	return {
-		url: parsed.url,
-		...(parsed.sourceUrl === undefined ? {} : { sourceUrl: parsed.sourceUrl }),
-		...(title === undefined ? {} : { title }),
-		...(startIndex === undefined ? {} : { startIndex: Math.floor(startIndex) }),
-		...(endIndex === undefined ? {} : { endIndex: Math.floor(endIndex) }),
-	};
+	return { ...parsed, ...(title === undefined ? {} : { title }) };
 }
 
 function sourceGroups(item: Record<string, unknown>): unknown[] {
@@ -324,32 +317,42 @@ function normalizeOpenAIEvidence(payload: unknown, request: SearchRequest, provi
 	const items = outputItems(root, provider);
 	const candidates = new Map<string, SourceCandidate>();
 	const answerTextParts: string[] = [];
-	const answerCitations = new Map<string, { url: string; title?: string; sourceId?: string; startIndex?: number; endIndex?: number }>();
+	const answerCitations = new Map<string, SearchCitation>();
+	let answerLength = 0;
 
 	for (const item of items) {
 		if (typeof item !== "object" || item === null || Array.isArray(item)) continue;
 		const record = item as Record<string, unknown>;
 		if (record.type === "message" && Array.isArray(record.content)) {
-			for (const part of record.content) {
-				if (typeof part !== "object" || part === null || Array.isArray(part)) continue;
-				const partRecord = part as Record<string, unknown>;
-				if (partRecord.type === "output_text" && typeof partRecord.text === "string") answerTextParts.push(partRecord.text);
-				const annotations = partRecord.annotations;
+			const textParts = record.content.filter((part): part is { text: string; annotations?: unknown } =>
+				part?.type === "output_text" && typeof part.text === "string");
+			for (const part of textParts) {
+				const offset = answerLength;
+				answerTextParts.push(part.text);
+				answerLength += part.text.length;
+				const annotations = part.annotations;
 				if (!Array.isArray(annotations)) continue;
 				for (const annotation of annotations) {
 					const candidate = annotationCandidate(annotation);
 					if (candidate !== undefined) {
 						mergeCandidate(candidates, candidate);
 						const annotationRecord = annotation as Record<string, unknown>;
-						const startIndex = optionalNonNegativeNumber(annotationRecord.start_index);
-						const endIndex = optionalNonNegativeNumber(annotationRecord.end_index);
-						answerCitations.set(candidate.url, {
-							url: candidate.url,
-							...(candidate.title === undefined ? {} : { title: candidate.title }),
-							...(candidate.sourceId === undefined ? {} : { sourceId: candidate.sourceId }),
-							...(startIndex === undefined ? {} : { startIndex: Math.floor(startIndex) }),
-							...(endIndex === undefined ? {} : { endIndex: Math.floor(endIndex) }),
-						});
+						const start = optionalNonNegativeNumber(annotationRecord.start_index);
+						const end = optionalNonNegativeNumber(annotationRecord.end_index);
+						// A one-block message has a known coordinate origin. If a
+						// compatible API emits several blocks, don't guess whether its
+						// indices address the message or the individual block.
+						const span = textParts.length === 1 && start !== undefined && end !== undefined
+							&& Number.isInteger(start) && Number.isInteger(end) && start <= end && end < part.text.length && offset + end < MAX_ANSWER_LENGTH
+							? { startIndex: offset + start, endIndex: offset + end }
+							: undefined;
+						if (span !== undefined || !answerCitations.has(candidate.url)) {
+							answerCitations.set(candidate.url, {
+								url: candidate.url,
+								...(candidate.title === undefined ? {} : { title: candidate.title }),
+								...span,
+							});
+						}
 					}
 				}
 			}

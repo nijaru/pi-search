@@ -160,14 +160,17 @@ Unsupported hard constraints are rejected or surfaced:
   are exposed only when the selected adapter supports them.
 - Gemini uses [GenerateContent grounding](https://ai.google.dev/gemini-api/docs/google-search?generate-content=true),
   which has no hard domain-filter contract. The grounding query list is
-  attribution metadata, not a billed-search count.
+  attribution metadata, not a billed-search count. See the Gemini display and
+  reuse limitation below.
 - [xAI web search](https://docs.x.ai/developers/tools/web-search) accepts up to
   five allowed or excluded domains, not both. [xAI X search](https://docs.x.ai/developers/tools/x-search)
   accepts handle filters, whole UTC days, and opt-in image/video understanding.
   The adapter translates an inclusive end date to xAI's exclusive end date
   and rejects timestamp bounds rather than rounding them.
 - Anthropic web search supports allowed or blocked domains (not both) and
-  user location; tool-result error codes surface instead of empty evidence.
+  user location. Its server-side limit is ten searches per turn, independent of
+  `maxResults`. If a later search fails, usable sources are returned with a
+  warning and no provider summary.
 - [Meta web search](https://dev.meta.ai/docs/search-grounding) returns raw
   search hits as well as citations and accepts context size and approximate
   location. The adapter does not expose domain, date, social, token-budget,
@@ -194,6 +197,17 @@ Unsupported hard constraints are rejected or surfaced:
 Freshness and keyword modes are retrieval hints for model-mediated or semantic
 providers. They produce an explicit warning when the provider cannot guarantee
 the requested ranking semantics.
+
+## Gemini display and reuse limitation
+
+[Google's Gemini API terms](https://ai.google.dev/gemini-api/docs/terms#grounding-with-google-search)
+require displaying grounded results with their associated Search Suggestions
+and restrict reuse of the results and links. Pi currently returns text and
+source URLs, not Google's Search Suggestions widget. No approved text-only
+alternative has been verified for this integration. Native routing remains
+available, but this is an unresolved display and reuse limitation, not a
+claim of compliance. Do not use Gemini grounding responses in the provider
+comparison corpus.
 
 ## Candidate providers under evaluation
 

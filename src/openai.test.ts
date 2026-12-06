@@ -425,6 +425,27 @@ describe("OpenAIProvider", () => {
 		expect(result.answer?.citations[0]).toMatchObject({ startIndex: 2, endIndex: 6 });
 	});
 
+	it.each(["openai", "meta"] as const)("rebases %s citation offsets after an earlier message", provider => {
+		const output = [
+			{ type: "message", content: [{ type: "output_text", text: "First message. " }] },
+			{ type: "message", content: [{ type: "output_text", text: "Second message.", annotations: [{ type: "url_citation", url: "https://example.com/source", start_index: 0, end_index: 5 }] }] },
+		];
+		const result = normalizeOpenAIResponse({ output }, { query: "q", answerMode: "auto" }, provider);
+		expect(result.answer).toMatchObject({ text: "First message. Second message.", citations: [{ startIndex: 15, endIndex: 20 }] });
+	});
+
+	it("keeps citation URLs but not ambiguous multi-block or out-of-range spans", () => {
+		const url = "https://example.com/source";
+		const cited = { type: "output_text", text: "Second message.", annotations: [{ type: "url_citation", url, start_index: 0, end_index: 5 }] };
+		for (const content of [
+			[{ type: "output_text", text: "First part. " }, cited],
+			[{ ...cited, annotations: [{ ...cited.annotations[0], end_index: 600 }] }],
+		]) {
+			const result = normalizeOpenAIResponse({ output: [{ type: "message", content }] }, { query: "q", answerMode: "auto" });
+			expect(result.answer?.citations).toEqual([{ url }]);
+		}
+	});
+
 	it("sends allowed and blocked domain filters to native search", async () => {
 		let body: Record<string, unknown> | undefined;
 		const provider = createOpenAIProvider({

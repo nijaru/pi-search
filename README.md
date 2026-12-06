@@ -51,7 +51,7 @@ Automatic search prefers your active model's provider and authentication:
 | --- | --- |
 | ChatGPT/Codex login | Codex standalone search |
 | OpenAI API GPT | OpenAI Responses web search |
-| Gemini Developer API (`google`) | Google Search grounding |
+| Gemini Developer API (`google`) | Google Search grounding ([display limitation](docs/provider-policy.md#gemini-display-and-reuse-limitation)) |
 | Claude Messages API (`anthropic`) | Anthropic server-side web search |
 | Grok | xAI web search, or X search for social constraints |
 | Meta Responses | Meta web search, when supported |

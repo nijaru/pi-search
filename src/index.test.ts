@@ -348,24 +348,32 @@ describe("extension registration", () => {
 		await expect(search.execute("native", { ...args, advanced: { provider: "native" } }, undefined, undefined, ctx)).rejects.toThrow(/up to 5/);
 	});
 
-	it("uses Claude's native Messages search tool with registry API credentials", async () => {
+	it("keeps native Claude evidence and usage rather than falling back after a later hosted search error", async () => {
+		process.env.EXA_API_KEY = "fallback-key";
+		process.env.PI_SEARCH_FALLBACK_PROVIDERS = "exa";
 		const model = { id: "claude-chat", provider: "anthropic", api: "anthropic-messages", baseUrl: "https://catalog.invalid" };
 		let calls = 0;
 		globalThis.fetch = (async (url: unknown, init: RequestInit) => {
 			calls++;
 			expect(String(url)).toBe("https://resolved.example/v1/messages");
 			expect(new Headers(init.headers).get("x-api-key")).toBe("test-key");
-			expect(JSON.parse(String(init.body))).toMatchObject({ model: model.id, tools: [{ type: "web_search_20250305" }] });
-			return Response.json({ content: [{ type: "web_search_tool_result", content: [{ type: "web_search_result", url: "https://example.com/", title: "Evidence" }] }] });
+			expect(JSON.parse(String(init.body))).toMatchObject({ model: model.id, tools: [{ type: "web_search_20250305", max_uses: 10 }] });
+			return Response.json({ content: [
+				{ type: "web_search_tool_result", content: [{ type: "web_search_result", url: "https://example.com/", title: "Evidence" }] },
+				{ type: "text", text: "Generated answer", citations: [{ type: "web_search_result_location", url: "https://example.com/", cited_text: "Excerpt" }] },
+				{ type: "web_search_tool_result", content: { type: "web_search_tool_result_error", error_code: "max_uses_exceeded" } },
+			], usage: { input_tokens: 7, output_tokens: 3, server_tool_use: { web_search_requests: 1 } } });
 		}) as unknown as typeof fetch;
 		const modelRegistry = {
 			getAvailable: () => [model],
 			getApiKeyAndHeaders: async () => ({ ok: true as const, baseUrl: "https://resolved.example", apiKey: "test-key" }),
 		};
 		const { tools } = await register();
-		const result = await tools.get("web_search")!.execute("call", { query: "q" }, undefined, undefined, { model, modelRegistry } as never);
-		expect(result.details).toMatchObject({ provider: "anthropic", executionModel: model.id, results: [{ url: "https://example.com/" }] });
+		const result = await tools.get("web_search")!.execute("call", { query: "q", maxResults: 1, advanced: { answerMode: "auto" } }, undefined, undefined, { model, modelRegistry } as never);
+		expect(result.details).toMatchObject({ provider: "anthropic", executionModel: model.id, attemptedProviders: ["anthropic"], results: [{ url: "https://example.com/", excerpt: "Excerpt", excerptKind: "provider-excerpt" }] });
 		expect(result.details?.answer).toBeUndefined();
+		expect(result.details?.warnings).toContainEqual(expect.objectContaining({ code: "partial-results", message: expect.stringContaining("max_uses_exceeded") }));
+		expect(result.usage?.totalTokens).toBe(10);
 		expect(calls).toBe(1);
 	});
 

@@ -1,9 +1,9 @@
 # Provider comparison corpus
 
-This is a small, repeatable corpus for comparing Brave, Exa, Parallel, and
-Gemini. It is intentionally small: run each case at most once per provider
-when account cost is a concern. Do not turn the corpus into automatic
-fan-out in the runtime extension.
+This is a small, repeatable corpus for comparing Brave, Exa, and Parallel.
+Run each case at most once per provider when cost is a concern. Do not turn
+it into runtime fan-out. [Gemini grounding](provider-policy.md#gemini-display-and-reuse-limitation)
+is not part of this comparison.
 
 ## Cases
 
@@ -11,14 +11,14 @@ fan-out in the runtime extension.
 | --- | --- | --- | --- | --- |
 | `official-api-docs` | semantic/official | `OpenAI Responses API web search tool documentation` | include `openai.com` | At least 3 results, useful excerpts, and official OpenAI pages where available |
 | `fresh-release` | freshness | `latest TypeScript release` | none | At least 3 results, publication dates when supplied, and current release information |
-| `objective-pricing` | objective/context | `compare current web search API pricing for Brave Exa Parallel and Gemini` | none | Excerpts must identify provider, price or allowance, and source date; do not score an opaque answer as evidence |
+| `objective-pricing` | objective/context | `compare current web search API pricing for Brave Exa and Parallel` | none | Excerpts must identify provider, price or allowance, and source date; do not score an opaque answer as evidence |
 | `rfc-reference` | keyword/reference | `RFC 9110 HTTP Semantics` | include `rfc-editor.org` | At least 2 results, stable HTTP URLs, and excerpts or titles that identify RFC 9110 |
 | `hard-domain-filter` | hard constraint | `web search API documentation` | include `openai.com`, exclude `github.com` | Every returned URL must satisfy both constraints; run only for providers that advertise domain filtering |
 
 Use the same query text and `maxResults: 5` for each provider. This caps
 returned sources, not the provider's internal searches or billing. The
-`hard-domain-filter` case is not a valid Gemini or Parallel request: record it
-as an unsupported constraint, not a failed quality result.
+`hard-domain-filter` case is not a valid Parallel request: record it as an
+unsupported constraint, not a failed quality result.
 
 ## Human relevance labels
 
@@ -45,10 +45,8 @@ an end-to-end quality comparison, use the methodology in
 
 For every explicit live call, record the provider, mode, result limit, request
 ID, reported search cost, token usage (if any), response status, and observed
-quota headers. Distinguish free-credit eligibility from actual usage. For
-Gemini, record any verified search charges separately from model token charges;
-the grounding query list does not count billed searches. Retain observed
-latency without repeating a smoke call just to time it.
+quota headers. Distinguish free-credit eligibility from actual usage. Retain
+observed latency without repeating a smoke call just to time it.
 
 ## Running the normalized checks
 

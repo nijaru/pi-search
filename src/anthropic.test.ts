@@ -35,7 +35,7 @@ const payload = {
 		{
 			type: "text",
 			text: "Latest news summary.",
-			citations: [{ type: "citations", cited_text: "news", url: "https://example.com/page", title: "Example" }],
+			citations: [{ type: "web_search_result_location", cited_text: "news", url: "https://example.com/page", title: "Example" }],
 		},
 	],
 	usage: { input_tokens: 100, output_tokens: 50, server_tool_use: { web_search_requests: 1 } },
@@ -55,13 +55,20 @@ describe("AnthropicProvider", () => {
 			tools: [{
 				type: "web_search_20250305",
 				name: "web_search",
-				max_uses: 4,
+				max_uses: 10,
 				allowed_domains: ["example.com"],
 				user_location: { type: "approximate", country: "US", city: "Austin" },
 			}],
 		});
 		expect(plan.appliedOptions).toContain("domains");
 		expect(plan.appliedOptions).toContain("userLocation");
+	});
+
+	it("does not let the result count change the hosted search ceiling", () => {
+		for (const maxResults of [1, 10, 20]) {
+			const plan = buildAnthropicRequest({ query: "q", maxResults });
+			expect(plan.body.tools).toMatchObject([{ max_uses: 10 }]);
+		}
 	});
 
 	it("rejects allowed and blocked domains together", () => {
@@ -84,6 +91,7 @@ describe("AnthropicProvider", () => {
 			usage: { inputTokens: 100, outputTokens: 50, searchQueries: 1 },
 		});
 		expect(result.results.map((item) => item.url)).toEqual(["https://example.com/page", "https://example.org/other"]);
+		expect(result.results[0]).toMatchObject({ excerpt: "news", excerptKind: "provider-excerpt" });
 		expect(result.answer).toMatchObject({
 			text: "Latest news summary.",
 			contentTrust: "untrusted",
@@ -99,23 +107,39 @@ describe("AnthropicProvider", () => {
 		expect(() => normalizeAnthropicResponse(errored, { query: "q" })).toThrow(/too_many_requests/);
 	});
 
-	it("maps retryable error codes and paused turns to fallback-eligible failures", () => {
+	it.each(["max_uses_exceeded", "too_many_requests"])("retains billed evidence when a later search fails with %s", async error_code => {
+		const provider = createAnthropicProvider({ fetchImpl: async () => response({
+			...payload, content: [...payload.content, { type: "web_search_tool_result", content: { type: "web_search_tool_result_error", error_code } }],
+		}) });
+		const result = await provider.search({ query: "q", answerMode: "auto" }, new AbortController().signal, context());
+		expect(result.answer).toBeUndefined();
+		expect(result.results.map(item => item.url)).toEqual(["https://example.com/page", "https://example.org/other"]);
+		expect(result.usage).toMatchObject({ searchQueries: 1, inputTokens: 100, outputTokens: 50 });
+		expect(result.warnings).toContainEqual({ code: "partial-results", message: `Anthropic web search returned an error result (${error_code})` });
+	});
+
+	it("keeps usable evidence on a paused or truncated turn without presenting an answer", () => {
+		for (const stop_reason of ["pause_turn", "max_tokens"]) {
+			const result = normalizeAnthropicResponse({ ...payload, stop_reason }, { query: "q", answerMode: "auto" });
+			expect(result.results).toHaveLength(2);
+			expect(result.answer).toBeUndefined();
+			expect(result.warnings[0]?.code).toBe("partial-results");
+		}
+	});
+
+	it("preserves failure metadata on retryable errors without evidence, but blocks fallback", () => {
 		const unavailable = {
 			...payload,
 			content: [{ type: "web_search_tool_result", tool_use_id: "srv-1", content: { type: "web_search_tool_result_error", error_code: "unavailable" } }],
 		};
-		try {
-			normalizeAnthropicResponse(unavailable, { query: "q" });
-			expect.unreachable();
-		} catch (error) {
-			expect(error).toMatchObject({ kind: "unavailable", retryable: true });
-		}
 		const paused = { ...payload, stop_reason: "pause_turn", content: [] };
-		try {
-			normalizeAnthropicResponse(paused, { query: "q" });
-			expect.unreachable();
-		} catch (error) {
-			expect(error).toMatchObject({ kind: "unavailable", retryable: true });
+		for (const empty of [unavailable, paused]) {
+			try {
+				normalizeAnthropicResponse(empty, { query: "q" });
+				expect.unreachable();
+			} catch (error) {
+				expect(error).toMatchObject({ kind: "unavailable", retryable: true, fallbackSafe: false, requestId: "msg-1", usage: { searchQueries: 1 } });
+			}
 		}
 	});
 
