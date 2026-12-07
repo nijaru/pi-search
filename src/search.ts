@@ -392,7 +392,7 @@ export async function executeSearch(
 
 	const providerCall = Promise.resolve().then(() => {
 		searchTimeoutMs(provider.id, { ...options, deadline, signal: controller.signal });
-		return provider.search(normalized, controller.signal, options.context ?? {});
+		return provider.search(normalized, controller.signal, { ...options.context, deadline });
 	});
 	try {
 		const response = await Promise.race([providerCall, timedOut, canceled]);

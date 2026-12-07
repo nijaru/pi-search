@@ -98,24 +98,15 @@ function authHeaders(execution: ModelExecution): Readonly<Record<string, string>
 }
 
 async function resolveGroundingUrl(url: string, signal: AbortSignal, fetchImpl: SearchHttpFetch): Promise<string> {
-	if (signal.aborted) throw createProviderError({ provider: "gemini", kind: "canceled", message: "Search canceled", retryable: false });
-	const controller = new AbortController();
-	const onAbort = () => controller.abort(signal.reason);
-	const timeoutId = setTimeout(() => controller.abort(new DOMException("Gemini grounding URL resolution timed out", "TimeoutError")), GEMINI_GROUNDING_REDIRECT_TIMEOUT_MS);
-	signal.addEventListener("abort", onAbort, { once: true });
 	try {
-		const response = await fetchImpl(url, { method: "HEAD", redirect: "manual", signal: controller.signal });
+		const response = await fetchImpl(url, { method: "HEAD", redirect: "manual", signal });
 		const location = response.headers.get("location");
 		await cancelResponseBody(response);
 		if (response.status < 300 || response.status >= 400 || !location?.trim()) return url;
 		const target = httpSource(new URL(location, url).toString(), "gemini");
 		return target?.url ?? url;
-	} catch (error) {
-		if (signal.aborted) throw createProviderError({ provider: "gemini", kind: "canceled", message: "Search canceled", retryable: false, cause: error });
+	} catch {
 		return url;
-	} finally {
-		clearTimeout(timeoutId);
-		signal.removeEventListener("abort", onAbort);
 	}
 }
 
@@ -124,11 +115,35 @@ async function resolveGroundingUrls(
 	resolved: Map<string, string>,
 	signal: AbortSignal,
 	fetchImpl: SearchHttpFetch,
+	resolveBy: number,
 ): Promise<void> {
-	const pending = urls.values();
-	await Promise.all(Array.from({ length: Math.min(4, urls.size) }, async () => {
-		for (const url of pending) resolved.set(url, await resolveGroundingUrl(url, signal, fetchImpl));
-	}));
+	const checkCanceled = () => {
+		if (signal.aborted) throw createProviderError({ provider: "gemini", kind: "canceled", message: "Search canceled", retryable: false });
+	};
+	checkCanceled();
+	const remainingMs = resolveBy - Date.now();
+	if (urls.size === 0 || remainingMs < 1) return;
+
+	const controller = new AbortController();
+	const stop = () => controller.abort();
+	const stopped = new Promise<void>((resolve) => controller.signal.addEventListener("abort", () => resolve(), { once: true }));
+	const timeoutId = setTimeout(stop, remainingMs);
+	signal.addEventListener("abort", stop, { once: true });
+	try {
+		const pending = urls.values();
+		const probes = Promise.all(Array.from({ length: Math.min(4, urls.size) }, async () => {
+			for (const url of pending) {
+				if (controller.signal.aborted || Date.now() >= resolveBy) break;
+				const target = await resolveGroundingUrl(url, controller.signal, fetchImpl);
+				if (!controller.signal.aborted) resolved.set(url, target);
+			}
+		}));
+		await Promise.race([probes, stopped]);
+		checkCanceled();
+	} finally {
+		clearTimeout(timeoutId);
+		signal.removeEventListener("abort", stop);
+	}
 }
 
 function optionalRecord(value: unknown): Record<string, unknown> | undefined {
@@ -190,17 +205,20 @@ function reportedUsage(root: Record<string, unknown>) {
 	};
 }
 
-async function normalizeGeminiResponse(payload: unknown, request: SearchRequest, signal: AbortSignal, fetchImpl: SearchHttpFetch): Promise<SearchResponse> {
+async function normalizeGeminiResponse(payload: unknown, request: SearchRequest, signal: AbortSignal, fetchImpl: SearchHttpFetch, deadline?: number): Promise<SearchResponse> {
 	const root = objectValue(payload, "response", "gemini");
+	// Share one optional lookup budget across candidates and leave time for returning the usable evidence.
+	const now = Date.now();
+	const resolveBy = now + Math.min(GEMINI_GROUNDING_REDIRECT_TIMEOUT_MS, deadline === undefined ? Infinity : (deadline - now) / 2);
 	try {
-		return await normalizeGeminiEvidence(root, request, signal, fetchImpl);
+		return await normalizeGeminiEvidence(root, request, signal, fetchImpl, resolveBy);
 	} catch (error) {
 		if (!isProviderError(error)) throw error;
 		throw createProviderError({ ...error, message: error.message, requestId: optionalString(root.responseId, 500), usage: reportedUsage(root), fallbackSafe: false, cause: error });
 	}
 }
 
-async function normalizeGeminiEvidence(root: Record<string, unknown>, normalized: SearchRequest, signal: AbortSignal, fetchImpl: SearchHttpFetch): Promise<SearchResponse> {
+async function normalizeGeminiEvidence(root: Record<string, unknown>, normalized: SearchRequest, signal: AbortSignal, fetchImpl: SearchHttpFetch, resolveBy: number): Promise<SearchResponse> {
 	const promptFeedback = root.promptFeedback;
 	if (promptFeedback !== undefined) {
 		const feedback = objectValue(promptFeedback, "promptFeedback", "gemini");
@@ -278,7 +296,7 @@ async function normalizeGeminiEvidence(root: Record<string, unknown>, normalized
 			return { ...parsed, title: optionalString(source?.title, 500) };
 		});
 		// Count distinct probes across the response, not occurrences of the same URL.
-		await resolveGroundingUrls(pending, redirectTargets, signal, fetchImpl);
+		await resolveGroundingUrls(pending, redirectTargets, signal, fetchImpl, resolveBy);
 		const chunkUrls = chunks.map((chunk) => {
 			if (chunk === undefined) return undefined;
 			const target = redirectTargets.get(chunk.url);
@@ -303,6 +321,8 @@ async function normalizeGeminiEvidence(root: Record<string, unknown>, normalized
 				const indices = support?.groundingChunkIndices;
 				if (!Array.isArray(indices)) continue;
 				const range = citationRange(support?.segment, answerParts);
+				// After clipping, a link without a range in the retained text is evidence only.
+				if (answerTruncated && range.endIndex === undefined) continue;
 				for (const index of indices) {
 					if (typeof index !== "number" || !Number.isInteger(index) || index < 0) continue;
 					const url = chunkUrls[index];
@@ -366,7 +386,7 @@ export class GeminiProvider implements Provider {
 			endpointFor: (model) => endpointFor(model, this.endpoint),
 			headersFor: authHeaders,
 			plan,
-			normalize: (payload, current, grounding) => normalizeGeminiResponse(payload, current, grounding.signal, this.fetchImpl),
+			normalize: (payload, current, grounding) => normalizeGeminiResponse(payload, current, grounding.signal, this.fetchImpl, context.deadline),
 		});
 	}
 }

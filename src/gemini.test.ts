@@ -1,6 +1,10 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, jest } from "bun:test";
 import type { ProviderAuthResult, ProviderContext } from "./contracts";
 import { createGeminiProvider } from "./gemini";
+import { createSearchRouter } from "./router";
+import { executeSearch } from "./search";
+import { MAX_SEARCH_ANSWER_LENGTH } from "./search-cleanup";
+import { createWebSearchTool } from "./search-tool";
 
 function response(body: unknown, status = 200, headers: Record<string, string> = { "content-type": "application/json" }): Response {
 	return new Response(JSON.stringify(body), { status, headers });
@@ -170,6 +174,65 @@ describe("GeminiProvider", () => {
 		expect(result.results[0]).toMatchObject({ url: redirect, domain: "vertexaisearch.cloud.google.com" });
 	});
 
+	it("returns Google links and usage before the search deadline even when a redirect probe hangs", async () => {
+		jest.useFakeTimers({ now: 0 });
+		const caller = new AbortController();
+		try {
+			const redirect = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/token";
+			let notifyPost!: () => void;
+			let notifyProbe!: (signal: AbortSignal | null | undefined) => void;
+			const postStarted = new Promise<void>(resolve => { notifyPost = resolve; });
+			const probeStarted = new Promise<AbortSignal | null | undefined>(resolve => { notifyProbe = resolve; });
+			const provider = createGeminiProvider({ fetchImpl: async (_input, init) => {
+				if (init?.method === "HEAD") {
+					notifyProbe(init.signal);
+					return new Promise<Response>(() => {}); // A fetch implementation that ignores abort.
+				}
+				const delayed = new Promise<void>(resolve => setTimeout(resolve, 900));
+				notifyPost();
+				await delayed;
+				return response({ responseId: "known-id", usageMetadata: { totalTokenCount: 32 }, candidates: [{
+					groundingMetadata: { groundingChunks: [{ web: { uri: redirect } }], webSearchQueries: ["q"] },
+				}] });
+			} });
+			const tool = createWebSearchTool(createSearchRouter({ providers: [provider] }), { timeoutMs: 1_000 });
+			const model = context().model!;
+			const piContext = { model, modelRegistry: {
+				getAvailable: () => [model], getApiKeyAndHeaders: async () => ({ ok: true, apiKey: "fixture" }),
+			} } as never;
+			const outcome = tool.execute("gemini-timeout", { query: "q" }, caller.signal, undefined, piContext)
+				.then(result => ({ result }), error => ({ error }));
+			await postStarted;
+			jest.advanceTimersByTime(900);
+			const probeSignal = await probeStarted;
+			jest.advanceTimersByTime(50);
+			expect(probeSignal?.aborted).toBe(true);
+			expect(await outcome).toMatchObject({ result: { details: {
+				results: [{ url: redirect }], requestId: "known-id", usage: { totalTokens: 32, searchQueries: 1 },
+			}, usage: { totalTokens: 32 } } });
+			expect(jest.getTimerCount()).toBe(0);
+		} finally {
+			caller.abort();
+			jest.useRealTimers();
+		}
+	});
+
+	it("honors caller cancellation during a redirect probe", async () => {
+		const caller = new AbortController();
+		const redirect = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/token";
+		let probeSignal: AbortSignal | null | undefined;
+		const provider = createGeminiProvider({ fetchImpl: async (_input, init) => {
+			if (init?.method === "HEAD") {
+				probeSignal = init.signal;
+				caller.abort();
+				return new Promise<Response>(() => {});
+			}
+			return response({ candidates: [{ groundingMetadata: { groundingChunks: [{ web: { uri: redirect } }] } }] });
+		} });
+		await expect(provider.search({ query: "q" }, caller.signal, context())).rejects.toMatchObject({ kind: "canceled" });
+		expect(probeSignal?.aborted).toBe(true);
+	});
+
 	it("uses an explicitly selected registry Gemini model when another model is active", async () => {
 		const provider = createGeminiProvider({ fetchImpl: async () => response({ candidates: [{ content: { parts: [{ text: "Cross-provider answer" }] }, groundingMetadata: { groundingChunks: [{ web: { uri: "https://example.com/page" } }], groundingSupports: [{ groundingChunkIndices: [0] }] } }] }) });
 		const result = await provider.search({ query: "q", executionModel: "gemini-flash-lite-latest" }, new AbortController().signal, crossProviderContext());
@@ -193,6 +256,27 @@ describe("GeminiProvider", () => {
 		const provider = createGeminiProvider({ fetchImpl: async () => response({ candidates: [{ content: { parts: [{ text: "Uncited answer" }] }, groundingMetadata: { groundingChunks: [{ web: { uri: "https://example.com/page" } }] } }] }) });
 		const result = await provider.search({ query: "q" }, new AbortController().signal, context());
 		expect(result.answer).toBeUndefined();
+	});
+
+	it.each([true, false])("keeps only citations in the retained answer prefix (prefix cited: %s)", async (prefixCited) => {
+		const prefix = "https://example.com/prefix";
+		const tail = "https://example.com/tail";
+		const provider = createGeminiProvider({ fetchImpl: async () => response({ candidates: [{
+			content: { parts: [{ text: `Cited intro.${"x".repeat(MAX_SEARCH_ANSWER_LENGTH)}` }, { text: "Cited ending." }] },
+			groundingMetadata: {
+				groundingChunks: [prefix, tail].map(uri => ({ web: { uri } })),
+				groundingSupports: [
+					...(prefixCited ? [{ groundingChunkIndices: [0], segment: { endIndex: 12 } }] : []),
+					{ groundingChunkIndices: [1], segment: { partIndex: 1, endIndex: 13 } },
+				],
+			},
+		}] }) });
+		const result = await executeSearch(provider, { query: "q", answerMode: "auto" }, { context: context() });
+		expect(result.results.map(({ url }) => url)).toEqual([prefix, tail]);
+		if (prefixCited) {
+			expect(result.answer?.text).toHaveLength(MAX_SEARCH_ANSWER_LENGTH);
+			expect(result.answer?.citations).toEqual([{ url: prefix, startIndex: 0, endIndex: 12 }]);
+		} else expect(result.answer).toBeUndefined();
 	});
 
 	it("rejects a completed response without usable sources but keeps its reported usage", async () => {

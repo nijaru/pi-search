@@ -487,7 +487,7 @@ export async function executeResearch(
 				}
 				const response = await executeSearchPlan(plan, searchRequestFor(normalized, query), {
 					signal: deadlineController.signal,
-					timeoutMs: options.searchTimeoutMs ?? remaining(deadline),
+					deadline: options.searchTimeoutMs === undefined ? deadline : Math.min(deadline, Date.now() + options.searchTimeoutMs),
 					context: providerContextFromPi(context),
 				}, attempt);
 				providerId = response.provider;

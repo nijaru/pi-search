@@ -84,6 +84,8 @@ export interface ProviderModelRegistry {
 export interface ProviderContext {
 	readonly model?: ProviderModel;
 	readonly modelRegistry?: ProviderModelRegistry;
+	/** Absolute epoch deadline for this attempt; optional work must leave time to return the result. */
+	readonly deadline?: number;
 }
 
 /**

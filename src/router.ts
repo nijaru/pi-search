@@ -105,7 +105,7 @@ export function createSearchRouter(options: SearchRouterOptions): SearchProvider
 				if (error !== undefined) throw error;
 				const provider = providers.get(id)!;
 				return provider.search(modelId === undefined ? call : { ...call, executionModel: modelId }, signal,
-					provider.profile.auth === "modelRegistry" ? { modelRegistry: execution.modelRegistry } : execution);
+					provider.profile.auth === "modelRegistry" ? { modelRegistry: execution.modelRegistry, deadline: execution.deadline } : execution);
 			},
 		});
 		const strict = (id: SearchProviderHintId, modelId?: string): Provider => {
