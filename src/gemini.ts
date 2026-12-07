@@ -260,9 +260,13 @@ async function normalizeGeminiEvidence(root: Record<string, unknown>, normalized
 				for (const [index, value] of parts.entries()) {
 					const part = optionalRecord(value);
 					if (part === undefined || (part.text !== undefined && typeof part.text !== "string")) discarded += 1;
-					else if (normalized.answerMode !== "evidence" && answer === undefined && part.thought !== true && typeof part.text === "string") {
-						const text = part.text.slice(0, MAX_SEARCH_ANSWER_LENGTH - answerText.length);
-						if (text.length < part.text.length) answerTruncated = true;
+					else if (!answerTruncated && normalized.answerMode !== "evidence" && answer === undefined && part.thought !== true && typeof part.text === "string") {
+						let text = part.text.slice(0, MAX_SEARCH_ANSWER_LENGTH - answerText.length);
+						if (text.length < part.text.length) {
+							answerTruncated = true;
+							// Do not leave half a surrogate pair at the end of the answer.
+							text = text.replace(/[\uD800-\uDBFF]$/u, "");
+						}
 						if (text) answerParts.set(index, { text, offset: answerText.length });
 						answerText += text;
 					}

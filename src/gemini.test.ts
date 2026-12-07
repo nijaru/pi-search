@@ -279,6 +279,21 @@ describe("GeminiProvider", () => {
 		} else expect(result.answer).toBeUndefined();
 	});
 
+	it("stops the answer prefix before a split surrogate pair", async () => {
+		const prefix = "a".repeat(MAX_SEARCH_ANSWER_LENGTH - 1);
+		const url = "https://example.com/";
+		const provider = createGeminiProvider({ fetchImpl: async () => response({ candidates: [{
+			content: { parts: [{ text: `${prefix}🌍` }, { text: "Later text" }] },
+			groundingMetadata: {
+				groundingChunks: [{ web: { uri: url } }],
+				groundingSupports: [{ groundingChunkIndices: [0], segment: { endIndex: 1 } }],
+			},
+		}] }) });
+		const result = await executeSearch(provider, { query: "q", answerMode: "auto" }, { context: context() });
+		expect(result.answer?.text).toBe(prefix);
+		expect(result.answer?.citations).toEqual([{ url, startIndex: 0, endIndex: 1 }]);
+	});
+
 	it("rejects a completed response without usable sources but keeps its reported usage", async () => {
 		const provider = createGeminiProvider({ fetchImpl: async () => response({
 			usageMetadata: { totalTokenCount: 32 },
