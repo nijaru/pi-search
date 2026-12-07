@@ -684,7 +684,8 @@ export interface Provider {
 	 * - apply supported options and list them in `appliedOptions`;
 	 * - report unsupported options in `warnings` or throw `ProviderError` with
 	 *   kind `unsupported`;
-	 * - normalize results to {@link SearchResult};
+	 * - normalize results to {@link SearchResult}; leave the final result cap to
+	 *   shared cleanup when local domain or date filters can still remove hits;
 	 * - preserve `url`, paired `excerpt`/`excerptKind`, `publishedAt`, `provider`, `searchQuery`;
 	 * - return evidence and, when supplied by the backend, a typed untrusted
 	 *   answer whose citations align with returned result URLs.

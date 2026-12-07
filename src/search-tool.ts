@@ -230,6 +230,10 @@ export function compactUsage(usage: SearchResponse["usage"]): string | undefined
 	if (usage.costUsd !== undefined) parts.push(`cost $${usage.costUsd.toFixed(6)}`.replace(/0+$/, "").replace(/\.$/, ""));
 	if (usage.billedUnits !== undefined && !(usage.billedUnit === "tokens" && usage.totalTokens === usage.billedUnits)) parts.push(`${usage.billedUnits} ${usage.billedUnit === undefined ? "billed units" : compactText(usage.billedUnit, 100)}`);
 	if (usage.totalTokens !== undefined) parts.push(`${usage.totalTokens} tokens`);
+	else {
+		if (usage.inputTokens !== undefined) parts.push(`${usage.inputTokens} input tokens`);
+		if (usage.outputTokens !== undefined) parts.push(`${usage.outputTokens} output tokens`);
+	}
 	if (usage.searchQueries !== undefined) parts.push(`${usage.searchQueries} search quer${usage.searchQueries === 1 ? "y" : "ies"}`);
 	if (usage.rateLimits !== undefined) {
 		const windows = usage.rateLimits.windows
@@ -577,7 +581,13 @@ export function createWebSearchTool(
 				// Pi records usage only on returned results, not thrown errors.
 				const usage = failure.usage ?? completedUsage;
 				if (usage !== undefined) {
-					return { content: [{ type: "text", text: failure.message }], details: undefined, isError: true, usage: toolUsage(usage) };
+					const summary = compactUsage(usage);
+					return {
+						content: [{ type: "text", text: summary === undefined ? failure.message : `${failure.message}\nUsage: ${summary}` }],
+						details: undefined,
+						isError: true,
+						usage: toolUsage(usage),
+					};
 				}
 				throw failure;
 			} finally {

@@ -67,6 +67,7 @@ describe("CodexProvider", () => {
 		expect(seenInit?.headers).toMatchObject({ authorization: `Bearer ${token}`, "chatgpt-account-id": "acct-123", originator: "pi" });
 		expect(JSON.parse(String(seenInit?.body))).toMatchObject({ model: "gpt-test", input: "news", commands: { search_query: [{ q: "news" }] } });
 		expect(result).toMatchObject({ provider: "openai-codex", requestId: "req-codex", executionModel: "gpt-test", results: [{ url: "https://example.com/news", sourceId: "turn0search0" }], answer: { citations: [{ url: "https://example.com/news", sourceId: "turn0search0" }] } });
+		expect(result.usage).toBeUndefined();
 	});
 
 	it.each(["explicit-account", null])("honors an explicit account identity override: %j", async (accountId) => {

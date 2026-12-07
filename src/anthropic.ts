@@ -292,8 +292,7 @@ function normalizeEvidence(payload: unknown, request: SearchRequest): SearchResp
 		throw createProviderError({ ...failure, message: failure.message, usage });
 	}
 	const ordered = [...candidates.values()]
-		.sort((left, right) => Number(answerCitationUrls.has(right.url)) - Number(answerCitationUrls.has(left.url)))
-		.slice(0, normalized.maxResults ?? 10);
+		.sort((left, right) => Number(answerCitationUrls.has(right.url)) - Number(answerCitationUrls.has(left.url)));
 	const results: SearchResult[] = ordered.map((candidate) => {
 		const parsed = new URL(candidate.url);
 		return {

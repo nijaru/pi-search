@@ -4,7 +4,6 @@ import type {
 	ProviderContext,
 	ProviderModel,
 	ProviderProfile,
-	ProviderUsage,
 	SearchOption,
 	SearchRequest,
 	SearchResponse,
@@ -12,7 +11,7 @@ import type {
 	SearchWarning,
 } from "./contracts";
 import { createProviderError } from "./errors";
-import { executeGroundedSearch } from "./grounding";
+import { executeGroundedSearch, tokenUsage } from "./grounding";
 import { httpSource, objectValue, optionalString, type SearchHttpFetch } from "./provider-http";
 import { hasExplicitHeader, modelAuthHeaders, type ModelExecution } from "./model-selection";
 import { validateSearchRequest } from "./search";
@@ -146,21 +145,6 @@ export function buildCodexRequest(request: SearchRequest): CodexRequestPlan {
 	};
 }
 
-function parseUsage(value: unknown): ProviderUsage | undefined {
-	if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
-	const usage = value as Record<string, unknown>;
-	const number = (key: string): number | undefined => typeof usage[key] === "number" && Number.isFinite(usage[key]) && (usage[key] as number) >= 0 ? usage[key] as number : undefined;
-	const inputTokens = number("input_tokens");
-	const outputTokens = number("output_tokens");
-	const totalTokens = number("total_tokens");
-	if (inputTokens === undefined && outputTokens === undefined && totalTokens === undefined) return undefined;
-	return {
-		...(inputTokens === undefined ? {} : { inputTokens }),
-		...(outputTokens === undefined ? {} : { outputTokens }),
-		...(totalTokens === undefined ? {} : { totalTokens, billedUnits: totalTokens, billedUnit: "tokens" }),
-	};
-}
-
 function sourceFromRecord(value: unknown, query: string): SearchResult | undefined {
 	if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
 	const record = value as Record<string, unknown>;
@@ -190,8 +174,7 @@ function sourceFromRecord(value: unknown, query: string): SearchResult | undefin
 function urlsFromText(text: string): readonly string[] {
 	return [...text.matchAll(/https?:\/\/[^\s<>\]]+/gi)]
 		.map((match) => trimUrlPunctuation(match[0]!))
-		.filter((url) => url.length > 0)
-		.slice(0, 20);
+		.filter((url) => url.length > 0);
 }
 
 function normalizeCodexResponse(payload: unknown, request: SearchRequest): SearchResponse {
@@ -208,34 +191,39 @@ function normalizeCodexResponse(payload: unknown, request: SearchRequest): Searc
 			results.push(result);
 		}
 	}
+	const cited = new Set<string>();
 	for (const url of urlsFromText(answerText)) {
 		const parsed = httpSource(url, "openai-codex");
-		if (parsed === undefined || seen.has(parsed.url)) continue;
+		if (parsed === undefined) continue;
+		cited.add(parsed.url);
+		if (seen.has(parsed.url)) continue;
 		seen.add(parsed.url);
 		results.push({ url: parsed.url, domain: parsed.domain, provider: "openai-codex", searchQuery: normalized.query });
 	}
-	const limitedResults = results.slice(0, normalized.maxResults ?? 10);
-	if (limitedResults.length === 0) throw createProviderError({ provider: "openai-codex", kind: "malformed", message: "Codex standalone search returned no inspectable HTTP sources", retryable: false });
-	const byRef = new Map(limitedResults.flatMap((result) => result.sourceId === undefined ? [] : [[result.sourceId, result] as const]));
-	const cited = new Set<string>();
+	const requestId = optionalString(root.id, 500);
+	const rawUsage = root.usage !== null && typeof root.usage === "object" && !Array.isArray(root.usage)
+		? root.usage as Record<string, unknown> : undefined;
+	const usage = tokenUsage(rawUsage?.input_tokens, rawUsage?.output_tokens, rawUsage?.total_tokens);
+	if (results.length === 0) throw createProviderError({ provider: "openai-codex", kind: "malformed", message: "Codex standalone search returned no inspectable HTTP sources", retryable: false, requestId, usage });
+	// The shared cleanup filters these candidates before applying maxResults.
+	const byRef = new Map(results.flatMap((result) => result.sourceId === undefined ? [] : [[result.sourceId, result] as const]));
 	for (const ref of answerText.matchAll(/\bturn\d+(?:search|image)\d+\b/g)) {
 		const result = byRef.get(ref[0]);
 		if (result !== undefined) cited.add(result.url);
 	}
-	for (const result of limitedResults) if (answerText.includes(result.url)) cited.add(result.url);
-	const citations = limitedResults.filter((result) => cited.has(result.url)).map((result) => ({ url: result.url, ...(result.title === undefined ? {} : { title: result.title }), ...(result.sourceId === undefined ? {} : { sourceId: result.sourceId }) }));
+	const citations = results.filter((result) => cited.has(result.url)).map(({ url, title, sourceId }) => ({ url, title, sourceId }));
 	const answer = normalized.answerMode !== "evidence" && answerText.length > 0 && citations.length > 0
 		? { text: answerText, contentTrust: "untrusted" as const, provider: "openai-codex" as const, citations }
 		: undefined;
 	return {
 		query: normalized.query,
-		results: limitedResults,
+		results,
 		...(answer === undefined ? {} : { answer }),
 		provider: "openai-codex",
 		appliedOptions: [],
 		warnings: [],
-		...(optionalString(root.id, 500) === undefined ? {} : { requestId: optionalString(root.id, 500) }),
-		...(parseUsage(root.usage) === undefined ? {} : { usage: parseUsage(root.usage) }),
+		...(requestId === undefined ? {} : { requestId }),
+		...(usage === undefined ? {} : { usage }),
 	};
 }
 

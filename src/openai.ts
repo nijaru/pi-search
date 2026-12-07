@@ -379,8 +379,7 @@ function normalizeOpenAIEvidence(payload: unknown, request: SearchRequest, provi
 
 	const citedUrls = new Set(answerCitations.keys());
 	const ordered = [...candidates.values()]
-		.sort((left, right) => Number(citedUrls.has(right.url)) - Number(citedUrls.has(left.url)))
-		.slice(0, normalized.maxResults);
+		.sort((left, right) => Number(citedUrls.has(right.url)) - Number(citedUrls.has(left.url)));
 	if (ordered.length === 0) {
 		throw createProviderError({ provider, kind: "malformed", message: `${provider === "openai" ? "OpenAI" : provider} web search returned no inspectable HTTP sources`, retryable: false });
 	}

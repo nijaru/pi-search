@@ -259,6 +259,32 @@ describe("extension registration", () => {
 		expect(requests.at(-1)?.model).toBe("pinned-model");
 	});
 
+	it.each([true, false])("keeps Codex usage when usable results are present: %s", async hasSources => {
+		const model = { id: "search-model", provider: "openai-codex", api: "openai-codex-responses", baseUrl: "https://chatgpt.example/backend-api/codex" };
+		const modelRegistry = { getAvailable: () => [model], getApiKeyAndHeaders: async () => ({ ok: true as const, apiKey: "test-token" }) };
+		globalThis.fetch = (async () => Response.json({
+			id: "codex-response",
+			output: "See turn0search1",
+			results: hasSources ? [{ url: "https://outside.example/" }, { url: "https://iana.org/time-zones", ref_id: "turn0search1" }] : [],
+			usage: { input_tokens: 7, output_tokens: 3 },
+		})) as unknown as typeof fetch;
+		const { tools } = await register();
+		const result = await tools.get("web_search")!.execute("call", {
+			query: "IANA time zones", domains: { include: ["iana.org"] }, maxResults: 1, advanced: { answerMode: "auto" },
+		}, undefined, undefined, { model, modelRegistry } as never);
+		expect(result.usage).toMatchObject({ input: 7, output: 3, totalTokens: 10 });
+		expect(result.usage?.cost.totalFromProvider).toBeUndefined();
+		const text = result.content[0]?.type === "text" ? result.content[0].text : "";
+		expect(text).toContain("Usage: 7 input tokens; 3 output tokens");
+		if (hasSources) {
+			expect(result.details?.results.map(source => source.url)).toEqual(["https://iana.org/time-zones"]);
+			expect(result.details?.answer?.citations).toMatchObject([{ url: "https://iana.org/time-zones" }]);
+		} else {
+			expect(result.isError).toBe(true);
+			expect(text).toContain('"requestId":"codex-response"');
+		}
+	});
+
 	it("tracks active authentication per call instead of routing API GPT, Gemini, or Grok through a cached Codex login", async () => {
 		process.env.PI_SEARCH_FALLBACK_PROVIDERS = "";
 		const models = [

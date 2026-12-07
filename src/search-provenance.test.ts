@@ -81,6 +81,20 @@ describe("adapter evidence provenance through executeSearch", () => {
 		expect(response).toMatchObject({ requestId: "response-id", executionModel: "test-model", usage: { inputTokens: 2, outputTokens: 3, totalTokens: 5 } });
 	});
 
+	it.each(["openai", "anthropic", "xai"] as const)("filters %s evidence before applying the result cap", async id => {
+		const outside = "https://outside.example/";
+		const results = [{ url: outside }, { url }];
+		const provider = id === "openai"
+			? createOpenAIProvider({ provider: "openai", fetchImpl: fetchJson({ status: "completed", output: [{ type: "web_search_call", status: "completed", results }] }) })
+			: id === "anthropic"
+				? createAnthropicProvider({ fetchImpl: fetchJson({ content: [{ type: "web_search_tool_result", content: results }] }) })
+				: createXAIProvider({ tool: "web_search", fetchImpl: fetchJson({ status: "completed", citations: [outside, url] }) });
+		const response = await executeSearch(provider, { query, maxResults: 1, domains: { include: ["example.com"] } }, {
+			context: context(id, id === "anthropic" ? "anthropic-messages" : "openai-responses"),
+		});
+		expect(response.results.map(result => result.url)).toEqual([url]);
+	});
+
 	it.each(["snippet", "text", "description", "caption"])("labels opaque Codex %s as provider text without promoting generated output", async (field) => {
 		const provider = new CodexProvider({ fetchImpl: fetchJson({
 			output: `${answer} turn0search0 https://example.org/answer-only`,
