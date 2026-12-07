@@ -8,7 +8,7 @@ import { Type, type Static } from "typebox";
 import { SEARCH_PROVIDER_HINT_IDS, type FetchedContent, type Provider, type ProviderContext, type ProviderModel, type SearchProviderHintId, type SearchPlan, type SearchRequest, type SearchResponse } from "./contracts";
 import { toFetchToolError } from "./fetch-errors";
 import { boundUtf8, fetchContent, MAX_FETCH_LENGTH, type FetcherOptions } from "./fetcher";
-import { toolUsage } from "./grounding";
+import { toolUsage } from "./usage";
 import { SearchToolError, toSearchToolError } from "./errors";
 import { compactText, sanitizeBlock } from "./render-text";
 import { toolStatus, warningCount, webToolRenderers } from "./tool-rendering";

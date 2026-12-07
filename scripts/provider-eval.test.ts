@@ -41,6 +41,21 @@ describe("provider evaluation metrics", () => {
 		expect(metrics).toMatchObject({ socialResultRate: 0, publishedDateCoverage: 0, passes: false });
 	});
 
+	it("keeps reported totals, component-only usage, and unknown usage distinct when aggregating", () => {
+		const summary = summarizeProviderEvaluations([
+			{ case: { id: "total", role: "native" }, response: response("openai", [], { totalTokens: 13, inputTokens: 7, outputTokens: 3 }) },
+			{ case: { id: "components", role: "native" }, response: response("openai", [], { inputTokens: 4, outputTokens: 2 }) },
+			{ case: { id: "missing", role: "native" }, response: response("openai", []) },
+			{ case: { id: "explicit-zero", role: "native" }, response: response("anthropic", [], { outputTokens: 0 }) },
+			{ case: { id: "unknown", role: "native" }, response: response("xai", []) },
+		]);
+		expect(summary.map(({ usage }) => usage)).toEqual([
+			{ totalTokens: 19, inputTokens: 11, outputTokens: 5 },
+			{ totalTokens: 0, outputTokens: 0 },
+			{},
+		]);
+	});
+
 	it("aggregates providers separately and sums reported usage", () => {
 		const observations = [
 			{

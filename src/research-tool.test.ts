@@ -1,6 +1,6 @@
 import { describe, expect, it, spyOn } from "bun:test";
 import type { Provider, SearchRequest, SearchResponse } from "./contracts";
-import { SearchToolError } from "./errors";
+import { createProviderError, SearchToolError } from "./errors";
 import { SafeFetchError } from "./fetch-errors";
 import { createWebResearchTool, executeResearch, renderResearchResponse, renderResearchResult } from "./research-tool";
 import { createSearchRouter } from "./router";
@@ -53,6 +53,30 @@ describe("web_research", () => {
 		const result = await executeResearch({ question: "main", queries: ["one", "two"], budget }, () => selected, context());
 		expect(result).toMatchObject({ question: "main", providerCalls: 2, stepsCompleted: 2, fetchesCompleted: 0, fetchAttempts: 0, stopReason: "completed" });
 		expect(result.results.map((item) => item.searchQuery)).toEqual(["one", "two"]);
+		expect(result.usage).toBeUndefined();
+	});
+
+	it.each([false, true])("counts known tokens per attempt even when a response has no total or fails (%s)", async failed => {
+		const selected = provider();
+		const tool = createWebResearchTool(() => ({
+			...selected,
+			async search(request, signal, ctx) {
+				const response = await selected.search(request, signal, ctx);
+				if (request.query === "reported") return { ...response, usage: { totalTokens: 13, inputTokens: 7, outputTokens: 3 } };
+				if (request.query !== "components") return response;
+				const usage = { inputTokens: 4, outputTokens: 2 };
+				if (failed) throw createProviderError({ provider: selected.id, kind: "malformed", message: "No sources", retryable: false, usage });
+				return { ...response, usage };
+			},
+		}));
+		const result = await tool.execute("batch", {
+			question: "q", queries: ["reported", "components", "unknown"], budget: { ...budget, maxProviderCalls: 3 },
+		}, undefined, undefined, context());
+		expect(result.details).toMatchObject({ providerCalls: 3, stopReason: failed ? "partial" : "completed", usage: { totalTokens: 19, inputTokens: 11, outputTokens: 5 } });
+		expect(result.usage).toMatchObject({ totalTokens: 19, input: 11, output: 5 });
+		expect(result.details?.usage?.costUsd).toBeUndefined();
+		const text = result.content[0]?.type === "text" ? result.content[0].text : "";
+		expect(text).toContain("Known usage: 19 tokens");
 	});
 
 	it("enforces the 2000-character runtime query bound without provider-specific schema rewrites", async () => {

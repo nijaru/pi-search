@@ -1,4 +1,3 @@
-import type { Usage } from "@earendil-works/pi-ai";
 import type {
 	ProviderContext,
 	ProviderId,
@@ -50,23 +49,6 @@ export function tokenUsage(
 		...(input === undefined ? {} : { inputTokens: input }),
 		...(output === undefined ? {} : { outputTokens: output }),
 		...(total === undefined ? {} : { totalTokens: total, billedUnits: total, billedUnit: "tokens" }),
-	};
-}
-
-/** Report known nested usage to Pi; unknown token/cost categories stay zero. */
-export function toolUsage(usage: ProviderUsage | undefined): Usage | undefined {
-	if (usage === undefined || (usage.inputTokens === undefined && usage.outputTokens === undefined && usage.totalTokens === undefined && usage.costUsd === undefined)) return undefined;
-	return {
-		input: usage.inputTokens ?? 0,
-		output: usage.outputTokens ?? 0,
-		cacheRead: 0,
-		cacheWrite: 0,
-		totalTokens: usage.totalTokens ?? (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0),
-		cost: {
-			input: 0, output: 0, cacheRead: 0, cacheWrite: 0,
-			total: usage.costUsd ?? 0,
-			...(usage.costUsd === undefined ? {} : { totalFromProvider: true }),
-		},
 	};
 }
 

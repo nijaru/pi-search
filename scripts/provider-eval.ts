@@ -1,4 +1,5 @@
 import type { ProviderUsage, SearchResponse } from "../src/contracts";
+import { knownTokenCount } from "../src/usage";
 
 export interface ProviderEvalCase {
 	readonly id: string;
@@ -145,13 +146,17 @@ export function summarizeProviderEvaluations(observations: readonly ProviderEval
 			hardConstraintCompliance: average(entries.map((entry) => entry.hardConstraintCompliance)),
 			socialResultRate: average(entries.map((entry) => entry.socialResultRate)),
 		},
-		usage: entries.reduce<ProviderUsage>((total, entry) => ({
-			...(total.costUsd === undefined && entry.usage?.costUsd === undefined ? {} : { costUsd: (total.costUsd ?? 0) + (entry.usage?.costUsd ?? 0) }),
-			...(total.inputTokens === undefined && entry.usage?.inputTokens === undefined ? {} : { inputTokens: (total.inputTokens ?? 0) + (entry.usage?.inputTokens ?? 0) }),
-			...(total.outputTokens === undefined && entry.usage?.outputTokens === undefined ? {} : { outputTokens: (total.outputTokens ?? 0) + (entry.usage?.outputTokens ?? 0) }),
-			...(total.totalTokens === undefined && entry.usage?.totalTokens === undefined ? {} : { totalTokens: (total.totalTokens ?? 0) + (entry.usage?.totalTokens ?? 0) }),
-			...(total.searchQueries === undefined && entry.usage?.searchQueries === undefined ? {} : { searchQueries: (total.searchQueries ?? 0) + (entry.usage?.searchQueries ?? 0) }),
-		}), {}),
+		usage: entries.reduce<ProviderUsage>((total, entry) => {
+			const tokens = knownTokenCount(entry.usage);
+			const totalTokens = tokens === undefined ? total.totalTokens : (total.totalTokens ?? 0) + tokens;
+			return {
+				...(total.costUsd === undefined && entry.usage?.costUsd === undefined ? {} : { costUsd: (total.costUsd ?? 0) + (entry.usage?.costUsd ?? 0) }),
+				...(total.inputTokens === undefined && entry.usage?.inputTokens === undefined ? {} : { inputTokens: (total.inputTokens ?? 0) + (entry.usage?.inputTokens ?? 0) }),
+				...(total.outputTokens === undefined && entry.usage?.outputTokens === undefined ? {} : { outputTokens: (total.outputTokens ?? 0) + (entry.usage?.outputTokens ?? 0) }),
+				...(totalTokens === undefined ? {} : { totalTokens }),
+				...(total.searchQueries === undefined && entry.usage?.searchQueries === undefined ? {} : { searchQueries: (total.searchQueries ?? 0) + (entry.usage?.searchQueries ?? 0) }),
+			};
+		}, {}),
 	}));
 }
 

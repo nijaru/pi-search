@@ -451,7 +451,7 @@ export interface ResearchResponse {
 	readonly estimatedCostUsd?: number;
 	/** Executed backends whose cost was neither estimated nor reported. */
 	readonly unknownCostProviders?: readonly ProviderId[];
-	/** Provider-reported usage only; estimates are never reported as billed cost. */
+	/** Known usage across attempts. Token counts can be partial; cost includes only provider reports. */
 	readonly usage?: ProviderUsage;
 	readonly warnings: readonly SearchWarning[];
 }

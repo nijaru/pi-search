@@ -44,7 +44,8 @@ The evaluator reports, per case and provider:
 - title, excerpt, and publication-date coverage;
 - hard include/exclude-domain compliance;
 - social-result rate for X/Twitter hosts;
-- reported usage and latency; and
+- reported usage and latency (token summaries prefer each call's reported total,
+  otherwise they sum the available input and output counts); and
 - whether the case's explicit requirements passed.
 
 These are contract and evidence metrics, not a universal quality score. Human

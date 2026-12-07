@@ -7,7 +7,7 @@ import {
 import { Type, type Static } from "typebox";
 import type { FetchedContent, Provider, ProviderUsage, ResearchRequest, ResearchResponse, SearchPlan, SearchRequest, SearchResult, SearchWarning } from "./contracts";
 import { validateResearchBudget } from "./contracts";
-import { toolUsage } from "./grounding";
+import { knownTokenCount, toolUsage } from "./usage";
 import { SearchToolError } from "./errors";
 import { fetchContent, MAX_FETCH_LENGTH, type FetcherOptions } from "./fetcher";
 import { canUseSearchFallback, executeSearch, executeSearchPlan, searchPlan, MAX_EXECUTION_MODEL_LENGTH, normalizeSearchFilters, type NormalizedSearchFilters, type SearchAttempt } from "./search";
@@ -165,7 +165,7 @@ export function renderResearchResponse(response: ResearchResponse, maxChars = MA
 	];
 	if ((response.attemptedProviders?.length ?? 0) > 1) lines.push(`Search attempts: ${response.attemptedProviders!.map(id => compactText(id, 100)).join(" → ")}`);
 	const usage = compactUsage(response.usage);
-	if (usage !== undefined) lines.push(`Reported usage: ${usage}`);
+	if (usage !== undefined) lines.push(`Known usage: ${usage}`);
 	const unknownCosts = response.unknownCostProviders ?? [];
 	if (response.estimatedCostUsd !== undefined) lines.push(`Estimated spending (${unknownCosts.length > 0 ? "partial; " : ""}not a billing cap): $${response.estimatedCostUsd.toFixed(6)}`);
 	if (unknownCosts.length > 0) lines.push(`Cost unknown for: ${unknownCosts.map(id => compactText(id, 100)).join(", ")}`);
@@ -354,18 +354,15 @@ export async function executeResearch(
 	let reportedCostUsd = 0;
 	let hasReportedCost = false;
 	let hasCostEstimate = false;
-	let inputTokens = 0;
-	let outputTokens = 0;
-	let totalTokens = 0;
+	let inputTokens: number | undefined;
+	let outputTokens: number | undefined;
+	let totalTokens: number | undefined;
 	let billedUnits = 0;
 	let billedUnit: { provider: Provider["id"]; name: string } | undefined;
 	let billedUnitsConsistent = true;
 	let searchQueries = 0;
 	let hadRecoverableSearchFailure = false;
 	let hadFailedFetch = false;
-	let hasInputTokens = false;
-	let hasOutputTokens = false;
-	let hasTotalTokens = false;
 	let latestRateLimits: { provider: Provider["id"]; limits: NonNullable<ProviderUsage["rateLimits"]> } | undefined;
 	let providerId = plan.providers[0].id;
 	let executionModel: string | undefined;
@@ -383,18 +380,10 @@ export async function executeResearch(
 			reportedCostUsd += usage.costUsd;
 			hasReportedCost = true;
 		}
-		if (usage?.inputTokens !== undefined) {
-			inputTokens += usage.inputTokens;
-			hasInputTokens = true;
-		}
-		if (usage?.outputTokens !== undefined) {
-			outputTokens += usage.outputTokens;
-			hasOutputTokens = true;
-		}
-		if (usage?.totalTokens !== undefined) {
-			totalTokens += usage.totalTokens;
-			hasTotalTokens = true;
-		}
+		if (usage?.inputTokens !== undefined) inputTokens = (inputTokens ?? 0) + usage.inputTokens;
+		if (usage?.outputTokens !== undefined) outputTokens = (outputTokens ?? 0) + usage.outputTokens;
+		const tokens = knownTokenCount(usage);
+		if (tokens !== undefined) totalTokens = (totalTokens ?? 0) + tokens;
 		if (usage?.billedUnits !== undefined) {
 			const currentUnit = usage.billedUnit ?? "billed units";
 			if (billedUnit !== undefined && (billedUnit.name !== currentUnit || billedUnit.provider !== provider)) {
@@ -415,9 +404,9 @@ export async function executeResearch(
 		// has already paid for its calls. The numeric cost/token fields survive.
 		boundedUsage({
 			...(hasReportedCost ? { costUsd: reportedCostUsd } : {}),
-			...(hasInputTokens ? { inputTokens } : {}),
-			...(hasOutputTokens ? { outputTokens } : {}),
-			...(hasTotalTokens ? { totalTokens } : {}),
+			...(inputTokens === undefined ? {} : { inputTokens }),
+			...(outputTokens === undefined ? {} : { outputTokens }),
+			...(totalTokens === undefined ? {} : { totalTokens }),
 			...(billedUnitsConsistent && billedUnit !== undefined ? { billedUnits, billedUnit: billedUnit.name } : {}),
 			...(searchQueries > 0 ? { searchQueries } : {}),
 			...(latestRateLimits?.provider === providerId ? { rateLimits: latestRateLimits.limits } : {}),
