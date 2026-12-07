@@ -138,6 +138,31 @@ describe("adapter evidence provenance through executeSearch", () => {
 		expect(response.answer).toMatchObject({ text: answer, citations: [{ url }] });
 	});
 
+	it("preserves Gemini answer formatting and converts original part byte offsets to answer indices", async () => {
+		const first = "https://example.com/intro";
+		const invalid = "https://example.com/invalid-range";
+		const provider = createGeminiProvider({ fetchImpl: fetchJson({ candidates: [{
+			content: { parts: [{ text: "Café\n\n" }, { text: "hidden thought", thought: true }, { text: "🌍 detail" }] },
+			groundingMetadata: {
+				groundingChunks: [url, first, invalid].map(uri => ({ web: { uri } })),
+				groundingSupports: [
+					{ groundingChunkIndices: [0, 2], segment: { partIndex: 2, startIndex: 1, endIndex: 4 } }, // starts inside the emoji
+					{ groundingChunkIndices: [0], segment: { partIndex: 2, startIndex: 0, endIndex: 4, text: "🌍" } },
+					{ groundingChunkIndices: [1], segment: { endIndex: 5, text: "Café" } },
+				],
+			},
+		}] }) });
+		const options = { context: context("google", "google-generative-ai") };
+		const response = await executeSearch(provider, { query, answerMode: "auto" }, options);
+		expect(response.answer?.text).toBe("Café\n\n🌍 detail");
+		expect(response.answer?.citations).toEqual([
+			{ url, startIndex: 6, endIndex: 8 }, { url: invalid }, { url: first, startIndex: 0, endIndex: 4 },
+		]);
+		const evidence = await executeSearch(provider, { query, answerMode: "evidence" }, options);
+		expect(evidence.answer).toBeUndefined();
+		expect(evidence.results).toEqual(response.results);
+	});
+
 	it.each(["gemini", "xai", "xai-x", "parallel-responses"] as const)("does not turn %s grounding text into a page excerpt", async (id) => {
 		let provider;
 		let executionContext: ProviderContext = {};

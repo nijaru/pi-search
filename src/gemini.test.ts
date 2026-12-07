@@ -176,15 +176,36 @@ describe("GeminiProvider", () => {
 		expect(result.executionModel).toBe("gemini-flash-lite-latest");
 	});
 
+	it("keeps usable sources and query attribution when optional token metadata is malformed", async () => {
+		const provider = createGeminiProvider({ fetchImpl: async () => response({
+			usageMetadata: "invalid",
+			candidates: [{ groundingMetadata: {
+				webSearchQueries: ["q"], groundingChunks: [{ web: { uri: "https://example.com/" } }],
+			} }],
+		}) });
+		const result = await provider.search({ query: "q" }, new AbortController().signal, context());
+		expect(result.results.map(({ url }) => url)).toEqual(["https://example.com/"]);
+		expect(result.usage).toEqual({ searchQueries: 1 });
+		expect(result.warnings).toMatchObject([{ code: "partial-results" }]);
+	});
+
 	it("does not create an answer when grounding supports do not identify citations", async () => {
 		const provider = createGeminiProvider({ fetchImpl: async () => response({ candidates: [{ content: { parts: [{ text: "Uncited answer" }] }, groundingMetadata: { groundingChunks: [{ web: { uri: "https://example.com/page" } }] } }] }) });
 		const result = await provider.search({ query: "q" }, new AbortController().signal, context());
 		expect(result.answer).toBeUndefined();
 	});
 
-	it("rejects a completed response with no grounding evidence", async () => {
-		const provider = createGeminiProvider({ fetchImpl: async () => response({ candidates: [{ content: { parts: [{ text: "Unsearchable answer" }] } }] }) });
-		await expect(provider.search({ query: "q" }, new AbortController().signal, context())).rejects.toMatchObject({ provider: "gemini", kind: "malformed" });
+	it("rejects a completed response without usable sources but keeps its reported usage", async () => {
+		const provider = createGeminiProvider({ fetchImpl: async () => response({
+			usageMetadata: { totalTokenCount: 32 },
+			candidates: [
+				{ content: { parts: [{ text: "Unsearchable answer" }] }, groundingMetadata: { webSearchQueries: ["q", "", "q"] } },
+				{ groundingMetadata: { webSearchQueries: ["other", "q"] } },
+			],
+		}) });
+		await expect(provider.search({ query: "q" }, new AbortController().signal, context())).rejects.toMatchObject({
+			provider: "gemini", kind: "malformed", usage: { totalTokens: 32, searchQueries: 2 }, fallbackSafe: false,
+		});
 	});
 
 	it("rejects domain and date/social constraints because grounding cannot enforce them", async () => {

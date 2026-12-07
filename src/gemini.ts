@@ -7,6 +7,7 @@ import type {
 	SearchRequest,
 	SearchResponse,
 	SearchAnswer,
+	SearchCitation,
 	SearchResult,
 	SearchWarning,
 } from "./contracts";
@@ -16,12 +17,12 @@ import { executeGroundedSearch, type GroundingPlan } from "./grounding";
 import { httpSource, objectValue, optionalString, type SearchHttpFetch } from "./provider-http";
 import { hasExplicitHeader, modelAuthHeaders, type ModelExecution } from "./model-selection";
 import { validateSearchRequest } from "./search";
+import { MAX_SEARCH_ANSWER_LENGTH } from "./search-cleanup";
 
 export const GEMINI_GENERATE_CONTENT_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta";
 export const DEFAULT_GEMINI_RESPONSE_BYTES = 4 * 1024 * 1024;
 const GEMINI_GROUNDING_REDIRECT_HOST = "vertexaisearch.cloud.google.com";
 const GEMINI_GROUNDING_REDIRECT_TIMEOUT_MS = 5_000;
-const MAX_GEMINI_ANSWER_LENGTH = 8_000;
 
 export interface GeminiAdapterOptions {
 	readonly endpoint?: string;
@@ -134,7 +135,47 @@ function optionalRecord(value: unknown): Record<string, unknown> | undefined {
 	return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
 
-function reportedUsage(root: Record<string, unknown>, searchQueries = 0) {
+interface AnswerPart {
+	readonly text: string;
+	readonly offset: number;
+	byteOffsets?: Map<number, number>;
+}
+
+/** Gemini segments use byte offsets within an original part, not JS string indices. */
+function citationRange(value: unknown, parts: ReadonlyMap<number, AnswerPart>): Pick<SearchCitation, "startIndex" | "endIndex"> {
+	const segment = optionalRecord(value);
+	if (segment === undefined) return {};
+	const { partIndex = 0, startIndex = 0, endIndex } = segment;
+	if (typeof partIndex !== "number" || typeof startIndex !== "number" || typeof endIndex !== "number") return {};
+	const part = parts.get(partIndex);
+	if (part === undefined) return {};
+	if (part.byteOffsets === undefined) {
+		const offsets = new Map([[0, part.offset]]);
+		let bytes = 0;
+		let offset = part.offset;
+		for (const char of part.text) {
+			bytes += Buffer.byteLength(char);
+			offset += char.length;
+			offsets.set(bytes, offset);
+		}
+		part.byteOffsets = offsets;
+	}
+	const start = part.byteOffsets.get(startIndex);
+	const end = part.byteOffsets.get(endIndex);
+	return start !== undefined && end !== undefined && end > start ? { startIndex: start, endIndex: end } : {};
+}
+
+function reportedUsage(root: Record<string, unknown>) {
+	// Google's query list is attribution metadata, not a count of billed searches.
+	const queries = new Set<string>();
+	if (Array.isArray(root.candidates)) {
+		for (const value of root.candidates) {
+			const grounding = optionalRecord(optionalRecord(value)?.groundingMetadata);
+			if (!Array.isArray(grounding?.webSearchQueries)) continue;
+			for (const query of grounding.webSearchQueries) if (typeof query === "string" && query.trim()) queries.add(query.trim());
+		}
+	}
+	const searchQueries = queries.size;
 	const usage = optionalRecord(root.usageMetadata);
 	const clean = (value: unknown): number | undefined => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 	const inputTokens = clean(usage?.promptTokenCount);
@@ -160,7 +201,6 @@ async function normalizeGeminiResponse(payload: unknown, request: SearchRequest,
 }
 
 async function normalizeGeminiEvidence(root: Record<string, unknown>, normalized: SearchRequest, signal: AbortSignal, fetchImpl: SearchHttpFetch): Promise<SearchResponse> {
-	if (root.usageMetadata !== undefined) objectValue(root.usageMetadata, "usageMetadata", "gemini");
 	const promptFeedback = root.promptFeedback;
 	if (promptFeedback !== undefined) {
 		const feedback = objectValue(promptFeedback, "promptFeedback", "gemini");
@@ -174,9 +214,11 @@ async function normalizeGeminiEvidence(root: Record<string, unknown>, normalized
 	}
 	const results = new Map<string, SearchResult>();
 	let answer: SearchAnswer | undefined;
-	const groundingQueries = new Set<string>();
 	const maxResults = normalized.maxResults ?? 10;
 	const warnings: SearchWarning[] = [];
+	if (root.usageMetadata !== undefined && optionalRecord(root.usageMetadata) === undefined) {
+		warnings.push({ code: "partial-results", message: "Gemini returned malformed token usage metadata" });
+	}
 	let discarded = 0;
 	const redirectTargets = new Map<string, string>();
 	for (const candidateValue of root.candidates) {
@@ -189,16 +231,23 @@ async function normalizeGeminiEvidence(root: Record<string, unknown>, normalized
 		if (finishReason !== undefined && finishReason !== "STOP" && finishReason !== "UNSPECIFIED") {
 			warnings.push({ code: "partial-results", message: `Gemini grounding candidate finished with ${finishReason}` });
 		}
-		const answerParts: string[] = [];
+		const answerParts = new Map<number, AnswerPart>();
+		let answerText = "";
+		let answerTruncated = false;
 		const content = optionalRecord(candidate.content);
 		if (candidate.content !== undefined && content === undefined) discarded += 1;
 		if (content !== undefined) {
 			const parts = content.parts;
 			if (Array.isArray(parts)) {
-				for (const value of parts) {
+				for (const [index, value] of parts.entries()) {
 					const part = optionalRecord(value);
 					if (part === undefined || (part.text !== undefined && typeof part.text !== "string")) discarded += 1;
-					else if (normalized.answerMode !== "evidence" && answer === undefined && part.thought !== true && typeof part.text === "string") answerParts.push(part.text);
+					else if (normalized.answerMode !== "evidence" && answer === undefined && part.thought !== true && typeof part.text === "string") {
+						const text = part.text.slice(0, MAX_SEARCH_ANSWER_LENGTH - answerText.length);
+						if (text.length < part.text.length) answerTruncated = true;
+						if (text) answerParts.set(index, { text, offset: answerText.length });
+						answerText += text;
+					}
 				}
 			} else if (parts !== undefined) discarded += 1;
 		}
@@ -208,9 +257,6 @@ async function normalizeGeminiEvidence(root: Record<string, unknown>, normalized
 		if (grounding === undefined) {
 			discarded += 1;
 			continue;
-		}
-		if (Array.isArray(grounding.webSearchQueries)) {
-			for (const query of grounding.webSearchQueries) if (typeof query === "string" && query.trim().length > 0) groundingQueries.add(query.trim());
 		}
 		if (!Array.isArray(grounding.groundingChunks)) {
 			if (grounding.groundingChunks !== undefined) discarded += 1;
@@ -250,21 +296,27 @@ async function normalizeGeminiEvidence(root: Record<string, unknown>, normalized
 			return canonical.url;
 		});
 		// Candidates are alternative answers. Cite one candidate, never a blend.
-		if (answerParts.length > 0 && Array.isArray(grounding.groundingSupports)) {
-			const cited = new Map<string, SearchResult>();
-			for (const support of grounding.groundingSupports) {
-				const indices = optionalRecord(support)?.groundingChunkIndices;
+		if (answerText.trim() && Array.isArray(grounding.groundingSupports)) {
+			const cited = new Map<string, SearchCitation>();
+			for (const value of grounding.groundingSupports) {
+				const support = optionalRecord(value);
+				const indices = support?.groundingChunkIndices;
 				if (!Array.isArray(indices)) continue;
+				const range = citationRange(support?.segment, answerParts);
 				for (const index of indices) {
 					if (typeof index !== "number" || !Number.isInteger(index) || index < 0) continue;
 					const url = chunkUrls[index];
 					const result = url === undefined ? undefined : results.get(url);
-					if (result !== undefined) cited.set(result.url, result);
+					if (result === undefined) continue;
+					const existing = cited.get(result.url);
+					if (existing === undefined || (existing.startIndex === undefined && range.startIndex !== undefined)) {
+						cited.set(result.url, { url: result.url, title: result.title, ...range });
+					}
 				}
 			}
-			const text = answerParts.join(" ").replace(/\s+/g, " ").trim().slice(0, MAX_GEMINI_ANSWER_LENGTH);
-			if (text.length > 0 && cited.size > 0) {
-				answer = { text, contentTrust: "untrusted", provider: "gemini", citations: [...cited.values()].map(({ url, title }) => ({ url, title })) };
+			if (cited.size > 0) {
+				answer = { text: answerText, contentTrust: "untrusted", provider: "gemini", citations: [...cited.values()] };
+				if (answerTruncated) warnings.push({ code: "partial-results", message: `Gemini answer was truncated to ${MAX_SEARCH_ANSWER_LENGTH} characters` });
 			}
 		}
 	}
@@ -272,8 +324,7 @@ async function normalizeGeminiEvidence(root: Record<string, unknown>, normalized
 		throw createProviderError({ provider: "gemini", kind: "malformed", message: "Gemini returned no parseable grounding URLs", retryable: false });
 	}
 	if (discarded > 0) warnings.push({ code: "partial-results", message: `Gemini discarded ${discarded} malformed grounding entr${discarded === 1 ? "y" : "ies"}` });
-	// Google's query list is attribution metadata, not a count of billed searches.
-	const usageDetails = reportedUsage(root, groundingQueries.size);
+	const usageDetails = reportedUsage(root);
 	return {
 		query: normalized.query,
 		results: [...results.values()],
