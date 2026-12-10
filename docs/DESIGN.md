@@ -11,9 +11,7 @@ Two ordinary Pi tools are registered by default:
 - `web_search`: bounded source results with explicit text provenance.
 - `web_fetch`: bounded extraction of a selected URL.
 
-`web_research` is an optional sequential query-batch convenience, enabled by
-`PI_SEARCH_ENABLE_RESEARCH=1`. It has no planning or synthesis loop. No other
-public tools are introduced.
+There are no other public tools. Pi owns multi-query orchestration.
 
 Every retrieved text is untrusted. Search results are not proof that the
 extension read a page, and a citation is not proof that the cited claim is true.
@@ -35,7 +33,7 @@ Routing admission and provider capability decisions live in
 | `src/search.ts` | Request validation and one sequential plan executor with shared deadline/cancellation and safe fallback |
 | Provider adapters | Protocol mapping, auth resolution, transport, provider-specific source/usage interpretation |
 | `src/contracts.ts`, `src/search-excerpt.ts`, `src/search-cleanup.ts` | Typed evidence, paired excerpt provenance, normalization/deduplication/citation alignment |
-| `src/search-tool.ts`, `src/research-tool.ts` | Tool schemas, bounded model text, compact display, reported tool usage |
+| `src/search-tool.ts`, `src/fetch-tool.ts` | Tool schemas, bounded model text, compact display, reported tool usage |
 | `src/fetcher.ts` and extractor modules | Direct retrieval, extraction, extraction bounds, output paging |
 | `src/fetch-snapshots.ts` | Immutable bounded session-instance extraction retention |
 
@@ -77,7 +75,7 @@ at startup; a call checks available registry metadata before execution.
   deadline shared across all attempts. The first success ends execution.
   Ambiguous network/timeout, cancellation, malformed, post-dispatch, or billed
   failures cannot advance, even if mislabeled safe. No fan-out or same-provider
-  retries are added. Search and optional research use this same executor.
+  retries are added.
 - OpenAI streaming requires a terminal completed event, supports LF/CRLF SSE,
   and bounds response bytes. Completion-only or partial responses do not count
   as successful search evidence.
@@ -122,7 +120,7 @@ transport's DNS-pinned network sandbox. Full limits are in README.
 
 The fetcher extracts once, retains only the existing reachable extraction
 range, and slices output afterward. The extension instance owns a memory-only
-snapshot store shared by fetch, search enrichment, and optional batch fetching.
+snapshot store shared by fetch and search enrichment.
 IDs bind immutable content to the canonical original requested URL and
 normalized extraction controls. Omitted paging controls inherit the retained
 values; explicit controls must match. Paging changes only offset and page
@@ -131,50 +129,20 @@ explicitly rather than silently refetching. Live offsets without an ID remain
 available and are labeled as such.
 
 Retention has count/byte limits and non-sliding TTL, with lazy expiration and
-no background timers. Oversized results are not retained. Batch finalization
+no background timers. Oversized results are not retained. Search enrichment finalization
 releases unshown pages and removes IDs already evicted by its own fetches. Shutdown closes the
 store before draining other resources; late completions cannot repopulate it.
 Snapshots are not persisted or reconstructed after session replacement/reload.
 X access-mode changes govern new external reads, not retained local evidence.
 They do not bypass extraction caps or imply complete upstream X coverage.
 
-## Batch limits and cost semantics
-
-The optional batch preflights each caller query, executes queries in order,
-deduplicates results, and may fetch selected pages. It uses the shared
-safe-fallback executor. After a fallback succeeds, actually rejected
-predecessors are retired for remaining queries; query-specific incompatibility
-alone does not retire a backend. Each rendered source retains its own backend
-identity; the summary names the last successful backend and reports attempt
-history. Quota metadata stays tied to that backend, and billing units are not
-added across different providers even when their unit labels happen to match.
-A malformed response can leave a partial batch and permit independent remaining
-queries, but cannot switch backend for that query. Other unrecovered provider
-failures end search work. Completed evidence may still be fetched unless
-canceled or past the deadline.
-
-Step/search-request/fetch counts, time, and output are bounded separately.
-Every fallback attempt counts against both search-request and step budgets.
-These counts do not bound hosted-provider internal search actions.
-`maxEstimatedCostUsd` is a planning threshold, not a billing cap. It requires a
-per-request estimate and stops new work when the reconciled planning total
-would exceed it; an unknown-estimate candidate is not dispatched under that
-threshold. Proven-unbilled rejections release reservations; ambiguous failures
-retain them. Reservations/counts occur only at provider invocation, after the
-shared execution guard; a pre-dispatch timeout cannot create an unconfirmed
-charge. The response's `estimatedCostUsd` is separate from `usage.costUsd`,
-which includes only actual provider reports. `unknownCostProviders` and the
-spending headline disclose partial estimates independently of bounded warnings.
-Cancellation never proves a dispatched request was unbilled.
-
 ## Verification
 
 Offline checks cover active-provider/authentication matching, explicit override
-precedence, billing admission, strict preflight, ordered safe fallback and
-per-attempt batch budgets,
+precedence, billing admission, strict preflight, ordered safe fallback,
 registry-resolved routing/auth, provenance through real adapter normalization,
-citation alignment, output bounds, cancellation, batch partial results, and
+citation alignment, output bounds, cancellation, and
 snapshot identity/expiry/eviction/shutdown. Registration tests exercise the
-real index → router → adapter → tool path, including enabled/disabled batches.
+real index → router → adapter → tool path.
 Credential-gated live checks remain separate; they verify external contracts,
 not provider quality or latency. See [live-smoke](live-smoke.md).

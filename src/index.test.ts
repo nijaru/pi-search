@@ -10,7 +10,7 @@ const envNames = [
 	"X_API_BEARER_TOKEN", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "PI_SEARCH_CLOUDFLARE_PROVIDER",
 	"PI_SEARCH_ALLOW_METERED", "PI_SEARCH_PREFER_FREE", "PI_SEARCH_BRAVE_FREE_ONLY",
 	"PI_SEARCH_CLOUDFLARE_GATEWAY_ID", "PI_SEARCH_CLOUDFLARE_BYOK_ALIAS",
-	"PI_SEARCH_PROVIDER", "PI_SEARCH_MODEL", "PI_SEARCH_FALLBACK_PROVIDERS", "PI_SEARCH_ENABLE_RESEARCH",
+	"PI_SEARCH_PROVIDER", "PI_SEARCH_MODEL", "PI_SEARCH_FALLBACK_PROVIDERS",
 ] as const;
 
 const shutdowns: (() => Promise<void>)[] = [];
@@ -59,39 +59,34 @@ describe("extension registration", () => {
 		await rm(dir, { recursive: true, force: true });
 	});
 
-	it("registers search and fetch by default, and the optional batch only when enabled", async () => {
+	it("registers only search and fetch", async () => {
 		const { names, commands } = await register();
 		expect(names).toEqual(["web_search", "web_fetch"]);
 		expect(commands).toEqual(["search-x"]);
-		process.env.PI_SEARCH_ENABLE_RESEARCH = "1";
-		expect((await register()).names).toEqual(["web_search", "web_fetch", "web_research"]);
 	});
 
 	it("exposes Cloudflare only with credentials and an explicit valid upstream", async () => {
-		process.env.PI_SEARCH_ENABLE_RESEARCH = "1";
 		process.env.CLOUDFLARE_ACCOUNT_ID = "test-account";
 		process.env.CLOUDFLARE_API_TOKEN = "test-token";
 		for (const upstream of ["", "invalid", "exa"]) {
 			process.env.PI_SEARCH_CLOUDFLARE_PROVIDER = upstream;
 			const { enums } = await register();
-			expect(enums).toHaveLength(2);
+			expect(enums).toHaveLength(1);
 			for (const values of enums) expect(values.includes("cloudflare")).toBe(upstream === "exa");
 		}
 	});
 
 	it("exposes DeepSeek only when its env key is nonempty after trimming", async () => {
-		process.env.PI_SEARCH_ENABLE_RESEARCH = "1";
 		for (const value of [undefined, "   ", "test-key"] as const) {
 			if (value === undefined) delete process.env.DEEPSEEK_API_KEY;
 			else process.env.DEEPSEEK_API_KEY = value;
 			const { enums } = await register();
-			expect(enums).toHaveLength(2);
+			expect(enums).toHaveLength(1);
 			for (const values of enums) expect(values.includes("deepseek")).toBe(value === "test-key");
 		}
 	});
 
-	it("exposes command-only direct providers in both schemas without bypassing enable gates or mutating env", async () => {
-		process.env.PI_SEARCH_ENABLE_RESEARCH = "1";
+	it("exposes command-only direct providers in the search schema without bypassing enable gates or mutating env", async () => {
 		await mkdir(join(dir, "pi-search"));
 		const script = join(dir, "credential.cjs");
 		await writeFile(script, 'process.stdout.write("test-key\\n");');
@@ -103,7 +98,7 @@ describe("extension registration", () => {
 			process.env.CLOUDFLARE_ACCOUNT_ID = "test-account";
 			process.env.PI_SEARCH_CLOUDFLARE_PROVIDER = enabled ? "exa" : "";
 			const { enums } = await register();
-			expect(enums).toHaveLength(2);
+			expect(enums).toHaveLength(1);
 			for (const values of enums) {
 				for (const provider of ["brave", "exa", "deepseek", "parallel", "x"]) expect(values).toContain(provider);
 				expect(values.includes("cloudflare")).toBe(enabled);
@@ -456,7 +451,7 @@ describe("extension registration", () => {
 	});
 
 	it("rejects invalid or unavailable installation preferences before registering tools", async () => {
-		for (const [name, value] of [["PI_SEARCH_PROVIDER", "unknown"], ["PI_SEARCH_PROVIDER", "exa"], ["PI_SEARCH_FALLBACK_PROVIDERS", "unknown"], ["PI_SEARCH_MODEL", "unqualified"], ["PI_SEARCH_ENABLE_RESEARCH", "true"]]) {
+		for (const [name, value] of [["PI_SEARCH_PROVIDER", "unknown"], ["PI_SEARCH_PROVIDER", "exa"], ["PI_SEARCH_FALLBACK_PROVIDERS", "unknown"], ["PI_SEARCH_MODEL", "unqualified"]]) {
 			process.env[name] = value;
 			let registered = false;
 			await expect(extension({ registerTool() { registered = true; } } as never)).rejects.toThrow();

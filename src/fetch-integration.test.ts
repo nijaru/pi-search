@@ -4,7 +4,6 @@ import type { DirectTransport } from "./direct-transport";
 import { createFetchSnapshots } from "./fetch-snapshots";
 import { createWebFetchTool } from "./fetch-tool";
 import { createWebSearchTool } from "./search-tool";
-import { executeResearch } from "./research-tool";
 
 const lookup = async () => [{ address: "93.184.216.34", family: 4 as const }];
 const sourceText = (url: string) => `Source ${url}: ${"evidence ".repeat(150)}`;
@@ -29,18 +28,6 @@ test("search enrichment shares immutable paging with fetch and never advertises 
 	}
 	snapshots.close();
 	await expect(fetch.execute("closed", { url: pages[1]!.url, snapshotId: pages[1]!.snapshotId! }, undefined, undefined, {} as never)).rejects.toMatchObject({ code: "WEB_FETCH_SNAPSHOT_UNAVAILABLE" });
-});
-
-test("optional batches finalize snapshot ownership and expose only readable retained IDs", async () => {
-	const snapshots = createFetchSnapshots();
-	const response = await executeResearch({ question: "q", fetchResults: 10, budget: { maxSteps: 11, maxProviderCalls: 1, maxFetches: 10, timeoutMs: 1000, maxOutputChars: 45000 } }, () => provider(10), {} as never, { snapshots, lookup, transport });
-	expect(response.fetched).toHaveLength(10);
-	expect(response.fetched.filter(page => page.snapshotId !== undefined)).toHaveLength(8);
-	const fetch = createWebFetchTool({ snapshots });
-	for (const page of response.fetched.filter(page => page.snapshotId !== undefined)) {
-		const next = await fetch.execute("page", { url: page.url, snapshotId: page.snapshotId!, offset: 10 }, undefined, undefined, {} as never);
-		expect(next.details!.content).toBe(sourceText(page.url).slice(10));
-	}
 });
 
 test("output-bound enrichment discards hidden snapshots rather than crowding the shared store", async () => {

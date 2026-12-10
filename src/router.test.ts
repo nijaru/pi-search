@@ -2,7 +2,6 @@ import { describe, expect, it } from "bun:test";
 import type { Provider, ProviderContext, SearchRequest, SearchResponse } from "./contracts";
 import { createSearchRouter } from "./router";
 import { executeSearchPlan } from "./search";
-import { executeResearch } from "./research-tool";
 import { createProviderError } from "./errors";
 import { createDeepSeekProvider } from "./deepseek";
 import { createParallelProvider } from "./parallel";
@@ -83,7 +82,7 @@ describe("search backend policy", () => {
 		expect(route({ query: "q", providerHint: "openai-codex", executionModel: codexModel.id }, context()).providers.map(p => p.id)).toEqual(["openai-codex"]);
 		expect(createSearchRouter({ providers: [codex, exa], fallbacks: [] })({ query: "q" }, context(codexModel)).providers.map(p => p.id)).toEqual(["openai-codex"]);
 	});
-	it("never lets unused fallback constraints, missing models, or exhausted quota block the primary or batch", async () => {
+	it("never lets unused fallback constraints, missing models, or exhausted quota block the primary", async () => {
 		let dispatches = 0;
 		const primary: Provider = { ...exa, search: async request => {
 			dispatches++;
@@ -94,10 +93,9 @@ describe("search backend policy", () => {
 			for (const request of [{ query: "q" }, { query: "q", dateRange: { from: "2026-01-01" } }]) {
 				const ctx = context(undefined, []);
 				expect((await executeSearchPlan(route(request, ctx), request)).provider).toBe("exa");
-				expect((await executeResearch({ question: "q", ...request, budget: { maxSteps: 1, maxProviderCalls: 1, maxFetches: 0, timeoutMs: 1000, maxOutputChars: 1000 } }, route, ctx)).provider).toBe("exa");
 			}
 		}
-		expect(dispatches).toBe(8);
+		expect(dispatches).toBe(4);
 	});
 	it("skips incapable fallback providers rather than dispatching requests with missing constraints", async () => {
 		const primary: Provider = { ...exa, search: async () => { throw createProviderError({ provider: "exa", kind: "auth", fallbackSafe: true, message: "primary rejected", retryable: false }); } };

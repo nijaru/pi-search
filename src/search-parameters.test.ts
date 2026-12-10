@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { Check } from "typebox/value";
 import type { Provider, SearchRequest } from "./contracts";
 import { createWebSearchTool, WebSearchParameters } from "./search-tool";
-import { WebResearchParameters } from "./research-tool";
 
 function evidenceProvider(search: Provider["search"]): Provider {
 	return { id: "openai", profile: { auth: "none", costModel: "unknown" }, capabilities: {}, search };
@@ -73,9 +72,3 @@ test("source-fetch controls validate before search dispatch and never leak into 
 	expect(response.details?.sourceContents?.[0]?.content).toBe("Page text");
 });
 
-test("batch schema groups execution overrides and does not promise a billing cap", () => {
-	const budget = { maxSteps: 1, maxProviderCalls: 1, maxFetches: 0, timeoutMs: 1000, maxOutputChars: 1000 };
-	expect(Check(WebResearchParameters, { question: "q", advanced: { provider: "exa" }, budget: { ...budget, maxEstimatedCostUsd: 0.1 } })).toBe(true);
-	expect(Check(WebResearchParameters, { question: "q", provider: "exa", budget })).toBe(false);
-	expect(Check(WebResearchParameters, { question: "q", budget: { ...budget, maxCostUsd: 0.1 } })).toBe(false);
-});

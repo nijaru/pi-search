@@ -4,7 +4,6 @@ export interface SearchPreferences {
 	readonly primary?: SearchProviderHintId;
 	readonly executionModel?: string;
 	readonly fallbacks?: readonly SearchProviderHintId[];
-	readonly researchEnabled: boolean;
 }
 
 function provider(value: string | undefined, name: string): SearchProviderHintId | undefined {
@@ -26,7 +25,5 @@ export function searchPreferences(env: Readonly<Record<string, string | undefine
 	const model = env.PI_SEARCH_MODEL?.trim();
 	if (model !== undefined && (model.length === 0 || model.length > 500)) throw new Error("PI_SEARCH_MODEL must contain 1-500 characters");
 	if (model !== undefined && primary === undefined) throw new Error("PI_SEARCH_MODEL requires an explicit PI_SEARCH_PROVIDER");
-	const research = env.PI_SEARCH_ENABLE_RESEARCH;
-	if (research !== undefined && research !== "0" && research !== "1") throw new Error("PI_SEARCH_ENABLE_RESEARCH must be 0 or 1");
-	return { primary, fallbacks, executionModel: model, researchEnabled: research === "1" };
+	return { primary, fallbacks, executionModel: model };
 }

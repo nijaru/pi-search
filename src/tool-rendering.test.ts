@@ -1,9 +1,8 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import { initTheme, ToolExecutionComponent, type ToolRenderers } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences, visibleWidth, type TUI } from "@earendil-works/pi-tui";
-import type { FetchedContent, Provider, ResearchResponse, SearchResponse } from "./contracts";
+import type { FetchedContent, Provider, SearchResponse } from "./contracts";
 import { createWebFetchTool } from "./fetch-tool";
-import { createWebResearchTool } from "./research-tool";
 import { createWebSearchTool } from "./search-tool";
 
 const provider: Provider = {
@@ -25,11 +24,6 @@ const fetchDetails: FetchedContent = {
 	outputFormat: "text", extraction: "plain-text", fetchedAt: "2026-01-01T00:00:00Z", status: 200,
 	redirectCount: 1, bytesRead: 50, offset: 0, truncated: true, warnings: [],
 };
-const researchDetails: ResearchResponse = {
-	question: "private question", provider: "brave", results: searchDetails.results, fetched: [fetchDetails],
-	stepsCompleted: 3, providerCalls: 2, fetchesCompleted: 1, fetchAttempts: 1, stopReason: "partial",
-	warnings: [{ code: "partial-results", message: "Research warning detail" }],
-};
 const fixtures = [
 	{
 		tool: createWebSearchTool(provider), args: { query: `private${control}\nquery`, advanced: { provider: "brave" } },
@@ -42,13 +36,6 @@ const fixtures = [
 		details: fetchDetails, progress: "Fetching…", summary: "! Fetched · 13 chars · truncated", error: "× Fetch failed",
 		goodDetails: { ...fetchDetails, truncated: false }, goodSummary: "Fetched · 13 chars",
 		input: "web_fetch https://example.test/selected", expanded: ["https://example.test/destination", "Fetched title", "Fetch excerpt", "Preview (untrusted)"],
-	},
-	{
-		tool: createWebResearchTool(() => provider),
-		args: { question: `private${control}\nquestion`, queries: [`first${control}\nquery`, "second query"], budget: {} },
-		details: researchDetails, progress: "Researching…", summary: "! Research partial · 2 searches · 1 result · 1 fetched · 1 warning", error: "× Research failed",
-		goodDetails: { ...researchDetails, stopReason: "completed", warnings: [] }, goodSummary: "Research completed · 2 searches · 1 result · 1 fetched",
-		input: 'web_research "private question"', expanded: ["first query", "second query", "brave", "https://example.test/source", "Fetched title", "Research warning detail"],
 	},
 ];
 
@@ -132,9 +119,4 @@ describe("web tool transcript rows", () => {
 		expect(collapsedLine(row, 80)).toBe("! Fetched · 13 chars · 1 warning");
 	});
 
-	it("shows a failed research batch even when Pi has a structured result", () => {
-		const row = toolRow(fixtures[2]!.tool);
-		row.updateResult({ content: [], details: { ...researchDetails, stopReason: "provider-error" }, isError: false });
-		expect(collapsedLine(row, 80)).toBe("× Research failed · 2 searches · 1 result · 1 fetched · 1 warning");
-	});
 });

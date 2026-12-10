@@ -2,7 +2,6 @@ import { describe, expect, it } from "bun:test";
 import { createCloudflareProvider, type CloudflareAdapterOptions, type CloudflareUpstream } from "./cloudflare";
 import type { SearchRequest } from "./contracts";
 import { createWebSearchTool } from "./search-tool";
-import { createWebResearchTool } from "./research-tool";
 
 const payload = {
 	items: [{ url: "https://example.com/page", title: "Example", description: "Useful evidence." }],
@@ -54,10 +53,6 @@ describe("CloudflareProvider", () => {
 		const result = await searchTool.execute("call", { query: "q", advanced: { provider: "cloudflare" } }, undefined, undefined, context);
 		expect(result.details).toMatchObject({ provider: "cloudflare", upstreamProvider: "exa", results: [{ sourceUrl: "https://EXAMPLE.com/page#part", upstreamProvider: "exa" }] });
 		expect(result.content).toMatchObject([{ type: "text", text: expect.stringContaining("cloudflare/exa") }]);
-		const researchTool = createWebResearchTool(() => configured);
-		const research = await researchTool.execute("call", { question: "q", advanced: { provider: "cloudflare" }, budget: { maxSteps: 1, maxProviderCalls: 1, maxFetches: 0, timeoutMs: 5_000, maxOutputChars: 5_000 } }, undefined, undefined, context);
-		expect(research.details.results[0]).toMatchObject({ provider: "cloudflare", upstreamProvider: "exa" });
-		expect(research.content).toMatchObject([{ type: "text", text: expect.stringContaining("cloudflare/exa") }]);
 	});
 
 	it("defaults only the gateway and result limit, never the upstream or BYOK alias", async () => {

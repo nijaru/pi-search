@@ -96,9 +96,6 @@ Usually leave `PI_SEARCH_PROVIDER` unset or `auto`. Optional preferences:
 # export PI_SEARCH_FALLBACK_PROVIDERS=exa,deepseek,brave
 # An empty value disables alternatives:
 # export PI_SEARCH_FALLBACK_PROVIDERS=
-
-# Register the explicit query-batch convenience tool:
-# export PI_SEARCH_ENABLE_RESEARCH=1
 ```
 
 Named primaries and allowlist entries deliberately admit their billing, but do
@@ -256,8 +253,7 @@ export PI_SEARCH_CLOUDFLARE_PROVIDER=exa  # required: exa, linkup, or ceramic
 # export PI_SEARCH_CLOUDFLARE_BYOK_ALIAS=default
 ```
 
-Use `advanced.provider: "cloudflare"` with `web_search` or the optional
-`web_research`. The API token
+Use `advanced.provider: "cloudflare"` with `web_search`. The API token
 needs **Workers AI Read** and **AI Gateway Read** permissions. Queries are
 limited to 1,024 characters and results to 10. Domain/date/social filters and
 native-model controls are rejected, not silently dropped. Results identify
@@ -299,7 +295,7 @@ stored only in Pi's model registry does not register it.
 
 ### Local and virtual models
 
-Research queries retain the 2,000-character runtime limit. The tool schema
+Search queries retain the 2,000-character runtime limit. The tool schema
 omits that nested string bound because llama.cpp cannot compile it; validation
 still rejects overlong queries before search. This works with direct local
 models and virtual routes without endpoint detection or request rewriting.
@@ -355,9 +351,9 @@ Snapshots are memory-only and scoped to one Pi extension instance: at most
 8 entries and 16 MiB of accounted payload, expiring 15 minutes after creation.
 Reads do not extend expiry. Oversized extractions are not retained. Reload,
 shutdown, or session replacement clears the store. Snapshot paging cannot
-extend the fetcher's extraction/paging cap. Search enrichment and optional batch
+extend the fetcher's extraction/paging cap. Search enrichment and ordinary
 fetches share the same store and report only IDs still retained when their
-response is finalized. A large batch can return pages without IDs after eviction.
+response is finalized. A large enrichment call can return pages without IDs after eviction.
 Unshown pages are released. X disconnect/direct-only changes stop future
 browser reads, not access to content already retained in this local instance;
 reload or shutdown clears that evidence along with all other snapshots.
@@ -367,7 +363,7 @@ reload or shutdown clears that evidence along with all other snapshots.
 Pass an X/Twitter post or Article URL to `web_fetch`. Public reads use
 [FxTwitter](https://docs.fxembed.com/api/introduction/) without keys, an X account,
 or configuration. The post ID is sent to FxTwitter; no paid X API or Grok call is
-made. This also applies to X URLs selected for search enrichment or research.
+made. This also applies to X URLs selected for search enrichment.
 Results identify the extraction path and remain untrusted.
 
 Long posts retain their full supplied text. Articles preserve headings, links,
@@ -435,7 +431,7 @@ have X tabs open, close the other profiles' X tabs before reading.
 - `/search-x status` reports the mode and authorization state.
 - `/search-x public` prefers FxTwitter without using the browser.
 - `/search-x direct` persistently disables both extra paths, including for search
-  enrichment and research. Tool arguments cannot override this user policy.
+  enrichment. Tool arguments cannot override this user policy.
 - `/search-x auto` restores browser-first, otherwise-public routing.
 - `/search-x disconnect` revokes extension access while preserving the selected
   mode. Your browser, X login, and remote-debugging setting remain unchanged.
@@ -466,53 +462,12 @@ links use the supplied page or the authorized browser; Article IDs are never
 mistaken for publishing-post IDs. If X hides that page, supply its publishing
 post URL instead.
 
-## Optional search-and-fetch batches
-
-Set `PI_SEARCH_ENABLE_RESEARCH=1` and reload Pi to register `web_research`.
-It executes caller-supplied queries sequentially and optionally fetches result
-URLs. It does not generate queries, judge sources, or synthesize an answer.
-For adaptive research, let Pi alternate `web_search` and `web_fetch`.
-
-```json
-{
-  "question":"How do Bun and Node cancel subprocesses?",
-  "queries":["Bun subprocess cancellation","Node child_process AbortSignal"],
-  "fetchResults":2,
-  "budget":{
-    "maxSteps":4,
-    "maxProviderCalls":2,
-    "maxFetches":2,
-    "timeoutMs":60000,
-    "maxOutputChars":20000
-  }
-}
-```
-
-Each query gets its own capability/preflight plan and uses the same ordered
-safe fallback as search. After a successful fallback, actually rejected
-predecessors are retired for the rest of the batch. A backend skipped only for
-one query's limits remains eligible for later queries.
-There is no fan-out. Domain/date filters apply to every query and candidate.
-`maxProviderCalls` and `maxSteps` count every extension search attempt, including
-fallback, not searches a hosted backend may perform internally. Optional
-`maxEstimatedCostUsd` stops new work based on per-request estimates; it is not
-a guaranteed billing cap and is rejected for backends without an estimate.
-`estimatedCostUsd` includes unconfirmed reservations; `usage.costUsd` contains
-only provider-reported cost. Proven-unbilled rejections release their planning
-reservations; ambiguous failures retain them. A threshold never dispatches an
-unknown-estimate candidate. Without a threshold, partial estimates explicitly
-disclose unknown-cost calls through `unknownCostProviders` and the spending
-headline, even when ordinary warnings are shortened.
-
 ### Tool-call migration
 
 `0.0.13` replaces flat search controls with `advanced`:
 `provider`, `executionModel`, `mode`, `social`, `answerMode`, and native controls
 move there. `includeContent`/`contentResults`/`contentMaxLength` become
-`fetch: { "maxResults": 2, "maxLength": 4000 }`. Batch provider/model overrides
-also move to `advanced`, and its budget uses `maxEstimatedCostUsd` instead of
-`maxCostUsd`. Rerun old tool calls using the current schema; no legacy argument
-translation is added. Research and provider answers are opt-in. Automatic
+`fetch: { "maxResults": 2, "maxLength": 4000 }`. Rerun old tool calls using the current schema; no legacy argument translation is added. `web_research`, Brave Answers, and Parallel Responses are removed; use ordinary search/fetch calls and Pi's agent loop. Native provider answers remain opt-in. Automatic
 routing now follows the active provider/authentication, with approved ordered
 alternatives; `PI_SEARCH_FALLBACK_PROVIDERS` replaces the singular
 `PI_SEARCH_FALLBACK_PROVIDER` setting.

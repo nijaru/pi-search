@@ -4,8 +4,7 @@ Standalone Pi extension for provider-neutral web search and content fetching.
 
 ## Current status
 
-`src/index.ts` registers `web_search` and `web_fetch`; the explicit query-batch
-`web_research` is opt-in. Architecture and remaining work live in
+`src/index.ts` registers `web_search` and `web_fetch`. Architecture and remaining work live in
 `docs/DESIGN.md` and `docs/implementation-plan.md`.
 Do not add providers or speculative features merely to fill out the package.
 
@@ -15,12 +14,11 @@ The public tool surface is limited to:
 
 - `web_search`: structured results and provenance, not an opaque answer.
 - `web_fetch`: bounded, safe extraction from a selected URL.
-- `web_research`: optional bounded execution of caller-planned search/fetch batches.
 
 The extension should support multiple provider adapters, but provider choice is
 an implementation detail unless explicitly requested. Normal search stops at
 one successful backend; sequential safe fallback is not provider fan-out.
-Combining successful searches is opt-in or belongs to the research workflow.
+Pi owns multi-query orchestration.
 
 ## Architecture rules
 
@@ -47,8 +45,7 @@ Combining successful searches is opt-in or belongs to the research workflow.
   model selection and credential lookup; never read Pi auth state globally.
 - Automatic routing follows active provider/API authentication, not model-name
   heuristics or unrelated cached logins. Explicit per-call overrides are strict.
-  Search and research share one ordered plan executor; count every batch
-  fallback attempt. Adapter preflight must stay pure and precede credential use.
+  Search uses one ordered plan executor. Adapter preflight must stay pure and precede credential use.
 - Keep provider summaries optional and excerpt text paired with its provenance.
   Pi owns synthesis.
 - Add timeouts, cancellation, redirect validation, response-size limits, and

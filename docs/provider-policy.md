@@ -252,8 +252,7 @@ The extension owns:
   opt-out, and explicitly authorized X reads in the user's existing browser;
 - explicit page-bounded PDF extraction through local `pdftotext` when the
   caller requests `maxPages`;
-- remote YouTube caption extraction through bounded local `yt-dlp`; and
-- explicit bounded research orchestration.
+- remote YouTube caption extraction through bounded local `yt-dlp`.
 
 It does not own:
 

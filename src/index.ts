@@ -19,7 +19,6 @@ import { createSearchRouter } from "./router";
 import { createXProvider } from "./x";
 import { createXAIProvider } from "./xai";
 import { loadConfig } from "./config";
-import { registerWebResearch } from "./research-tool";
 import { registerWebSearch } from "./search-tool";
 import { loadDirectCredentials, type SecretName } from "./credentials";
 import { SEARCH_PROVIDER_HINT_IDS, type Provider } from "./contracts";
@@ -111,7 +110,6 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 	const fetcherOptions = { xBrowser, snapshots };
 	registerWebSearch(pi, route, { availableProviderHints: availableHints, fetcherOptions });
 	registerWebFetch(pi, fetcherOptions);
-	if (preferences.researchEnabled) registerWebResearch(pi, route, { availableProviderHints: availableHints, ...fetcherOptions });
 	pi.on("session_shutdown", async () => {
 		stopped = true;
 		snapshots.close();

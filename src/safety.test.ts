@@ -4,7 +4,6 @@ import { AnthropicProvider } from "./anthropic";
 import { createBraveProvider } from "./brave";
 import { CodexProvider } from "./codex";
 import { createWebSearchTool } from "./search-tool";
-import { createWebResearchTool } from "./research-tool";
 import { createSearchRouter } from "./router";
 import { executeSearchPlan } from "./search";
 
@@ -51,16 +50,12 @@ test.each(["pause_turn", "too_many_requests", "unavailable"])("Anthropic %s cann
 	const piContext = { ...context, modelRegistry: { ...context.modelRegistry, getAvailable: () => [] } } as never;
 	const search = await createWebSearchTool(primary).execute("call", { query: "q" }, signal, undefined, piContext);
 	expect(search).toMatchObject({ isError: true, usage: { input: 10, output: 2, totalTokens: 12 } });
-	const research = await createWebResearchTool(() => primary).execute("call", { question: "q", budget: { maxSteps: 1, maxProviderCalls: 1, maxFetches: 0, timeoutMs: 1000, maxOutputChars: 10000 } }, signal, undefined, piContext);
-	expect(research).toMatchObject({ usage: { input: 10, output: 2, totalTokens: 12 } });
 });
 
-test("search and research report nested usage to Pi", async () => {
+test("search reports nested usage to Pi", async () => {
 	const provider = adapter(async () => ({ ...evidence, usage: { inputTokens: 10, outputTokens: 2, totalTokens: 12, costUsd: 0.1 } }));
 	const search = await createWebSearchTool(provider).execute("call", { query: "q" }, signal, undefined, {} as never);
-	const research = await createWebResearchTool(() => provider).execute("call", { question: "q", budget: { maxSteps: 2, maxProviderCalls: 2, maxFetches: 0, timeoutMs: 1000, maxOutputChars: 10000 }, queries: ["one", "two"] }, signal, undefined, {} as never);
 	expect(search.usage).toMatchObject({ input: 10, output: 2, totalTokens: 12, cost: { total: 0.1 } });
-	expect(research.usage).toMatchObject({ input: 20, output: 4, totalTokens: 24, cost: { total: 0.2 } });
 });
 
 test("output bounds retain aligned cited answers and drop summaries whose sources were removed", async () => {
