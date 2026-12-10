@@ -8,7 +8,7 @@ import type { WebSearchTool } from "./search-tool";
 const envNames = [
 	"PI_CODING_AGENT_DIR", "BRAVE_API_KEY", "EXA_API_KEY", "DEEPSEEK_API_KEY", "PARALLEL_API_KEY",
 	"X_API_BEARER_TOKEN", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "PI_SEARCH_CLOUDFLARE_PROVIDER",
-	"PI_SEARCH_ALLOW_METERED", "PI_SEARCH_PREFER_FREE", "PI_SEARCH_BRAVE_FREE_ONLY",
+	"PI_SEARCH_ALLOW_METERED",
 	"PI_SEARCH_CLOUDFLARE_GATEWAY_ID", "PI_SEARCH_CLOUDFLARE_BYOK_ALIAS",
 	"PI_SEARCH_PROVIDER", "PI_SEARCH_MODEL", "PI_SEARCH_FALLBACK_PROVIDERS",
 ] as const;
@@ -410,7 +410,6 @@ describe("extension registration", () => {
 
 	it("searches through Firecrawl without using cached paid credentials or forwarding authorization", async () => {
 		process.env.PI_SEARCH_ALLOW_METERED = "0";
-		process.env.PI_SEARCH_PREFER_FREE = "1";
 		process.env.BRAVE_API_KEY = "test-key";
 		process.env.EXA_API_KEY = "test-key";
 		globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
@@ -469,10 +468,17 @@ describe("extension registration", () => {
 		const { search } = await register();
 		await expect(search()).rejects.toMatchObject({ code: "WEB_SEARCH_RATE_LIMIT" });
 		expect(calls).toBe(1);
+		process.env.PI_SEARCH_ALLOW_METERED = "1";
+		globalThis.fetch = (async (url: unknown) => {
+			if (String(url) === "https://api.firecrawl.dev/v2/search") return new Response("quota", { status: 402 });
+			expect(String(url)).toBe("https://api.exa.ai/search");
+			return Response.json({ results: [{ url: "https://example.com/" }] });
+		}) as unknown as typeof fetch;
+		expect((await (await register()).search()).details?.provider).toBe("exa");
 	});
 
 	it("rejects invalid or unavailable installation preferences before registering tools", async () => {
-		for (const [name, value] of [["PI_SEARCH_PROVIDER", "unknown"], ["PI_SEARCH_PROVIDER", "exa"], ["PI_SEARCH_FALLBACK_PROVIDERS", "unknown"], ["PI_SEARCH_MODEL", "unqualified"]]) {
+		for (const [name, value] of [["PI_SEARCH_ALLOW_METERED", "invalid"], ["PI_SEARCH_PROVIDER", "unknown"], ["PI_SEARCH_PROVIDER", "exa"], ["PI_SEARCH_FALLBACK_PROVIDERS", "unknown"], ["PI_SEARCH_MODEL", "unqualified"]]) {
 			process.env[name] = value;
 			let registered = false;
 			await expect(extension({ registerTool() { registered = true; } } as never)).rejects.toThrow();

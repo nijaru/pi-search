@@ -30,7 +30,6 @@ support the request.
 `PI_SEARCH_ALLOW_METERED=0` or `search.allowMetered: false` excludes all
 potentially metered alternatives, including those in a custom list. The
 active native provider and explicitly configured primary remain available.
-Prefer-free only changes ordering, putting Brave immediately after Firecrawl.
 Subscription usage is not assumed free, and Brave pacing and observed quota
 headers do not establish account balance or guarantee against paid overage.
 
@@ -55,7 +54,7 @@ or same-provider retry is added. Every executed attempt is visible.
 | Gemini, xAI web/X, Anthropic, Meta | Matching active provider; otherwise admitted native fallback | Pi model registry |
 | Firecrawl Keyless | First web alternative; no account billing, quota-limited; one direction of domain filtering | None; fixed hosted REST endpoint |
 | Exa, DeepSeek | Dedicated metered alternatives | `EXA_API_KEY`, `DEEPSEEK_API_KEY` |
-| Brave | Paced/quota-aware alternative; follows Firecrawl in prefer-free mode | `BRAVE_API_KEY` |
+| Brave | Paced/quota-aware alternative after DeepSeek | `BRAVE_API_KEY` |
 | Parallel Search | Dedicated metered alternative after Brave | `PARALLEL_API_KEY` |
 | Cloudflare gateway | Explicit-only metered gateway; requires explicit upstream | Account ID and `CLOUDFLARE_API_TOKEN` |
 | Official X recent search | Admitted alternative only for social requests | `X_API_BEARER_TOKEN` |

@@ -19,7 +19,7 @@ import type { loadConfig } from "./config";
 
 /** One extension-instance registry owns direct credentials, quotas and routing. */
 export async function createProviderRegistry(agentDir: string, config: Awaited<ReturnType<typeof loadConfig>>) {
-	const { preferences, braveFreeOnly, billingPolicy } = config;
+	const { preferences } = config;
 	const credentials = await loadDirectCredentials(agentDir);
 	let stopped = false;
 	// Routing needs adapter metadata at registration, but only a selected direct
@@ -49,7 +49,7 @@ export async function createProviderRegistry(agentDir: string, config: Awaited<R
 		};
 	}
 	// Brave pacing is independent of billing admission and does not prove free capacity.
-	const braveCapacity = new BraveQuotaTracker({ minimumIntervalMs: braveFreeOnly ? 1_000 : 0 });
+	const braveCapacity = new BraveQuotaTracker({ minimumIntervalMs: 1_000 });
 	const brave = directProvider("BRAVE_API_KEY", (apiKey) => createBraveProvider({ apiKey, capacityTracker: braveCapacity }));
 	const openai = createOpenAIProvider({ provider: "openai" });
 	const codex = createCodexProvider();
@@ -91,7 +91,6 @@ export async function createProviderRegistry(agentDir: string, config: Awaited<R
 		providers,
 		...preferences,
 		braveCapacity,
-		billingPolicy,
 	});
 	return { route, async shutdown() { stopped = true; await credentials.shutdown(); } };
 }

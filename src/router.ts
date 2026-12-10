@@ -6,16 +6,14 @@ import { validateSearchRequest } from "./search";
 import { supportsOpenAISearchModel } from "./openai";
 import { activeNativeBackend, isNativeBackend, matchesNativeModel } from "./model-selection";
 
-/** Off-provider automatic spending; the active provider keeps its own authentication. */
-export type SearchBillingPolicy = "free-only" | "prefer-free" | "allow-configured-metered";
-
 export interface SearchRouterOptions {
 	readonly providers: readonly Provider[];
 	readonly primary?: SearchProviderHintId;
 	readonly executionModel?: string;
 	/** Explicit ordered allowlist replaces defaults; empty disables alternatives. */
 	readonly fallbacks?: readonly SearchProviderHintId[];
-	readonly billingPolicy?: SearchBillingPolicy;
+	/** Defaults true. Applies only to alternatives, not the selected primary. */
+	readonly allowMetered?: boolean;
 	readonly braveCapacity?: BraveCapacityTracker;
 }
 
@@ -65,7 +63,6 @@ export function createSearchRouter(options: SearchRouterOptions): SearchProvider
 	if (providers.size !== options.providers.length) throw new Error("Search providers must have unique identities");
 	if (options.primary !== undefined && !providers.has(options.primary)) throw new Error(`Search provider ${options.primary} is not configured or enabled`);
 	if (options.executionModel !== undefined && (options.primary === undefined || !isNativeBackend(options.primary))) throw new Error("PI_SEARCH_MODEL requires an explicit model-mediated PI_SEARCH_PROVIDER");
-	const policy = options.billingPolicy ?? "allow-configured-metered";
 	const braveAllowed = () => options.braveCapacity?.canAttempt() !== false;
 
 	return (raw, context) => {
@@ -116,10 +113,9 @@ export function createSearchRouter(options: SearchRouterOptions): SearchProvider
 		// Unrelated chat logins and gateways require an explicit selection.
 		const defaults: readonly SearchProviderHintId[] = request.social !== undefined
 			? ["x"]
-			: policy === "prefer-free" ? ["firecrawl", "brave", "exa", "deepseek", "parallel"]
 			: ["firecrawl", "exa", "deepseek", "brave", "parallel"];
 		const alternatives = (options.fallbacks ?? defaults).filter(id => {
-			if (policy === "free-only" && id !== "firecrawl") return false;
+			if (options.allowMetered === false && id !== "firecrawl") return false;
 			if (request.social === undefined && (id === "x" || id === "xai-x")) return false;
 			return true;
 		});

@@ -92,6 +92,6 @@ test("configured Anthropic search respects its domain-filter combination", () =>
 	expect(route({ query: "q", domains: { include: ["example.com"] } }, ctx).providers[0].id).toBe("anthropic");
 	const request = { query: "q", domains: { include: ["example.com"], exclude: ["blocked.example.com"] } };
 	expect(() => route(request, ctx)).toThrow(/domain filters/);
-	expect(createSearchRouter({ providers, billingPolicy: "allow-configured-metered" })(request, ctx).providers[0].id).toBe("exa");
+	expect(createSearchRouter({ providers })(request, ctx).providers[0].id).toBe("exa");
 });
 

@@ -8,7 +8,8 @@ type ConfigRecord = Record<string, unknown>;
 function record(value: unknown, label: string, allowed: readonly string[]): ConfigRecord {
 	if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error(`pi-search config: ${label} must be an object`);
 	const obj = value as ConfigRecord;
-	if (Object.keys(obj).some(key => !allowed.includes(key))) throw new Error(`pi-search config: unsupported field in ${label}`);
+	const unknown = Object.keys(obj).find(key => !allowed.includes(key));
+	if (unknown !== undefined) throw new Error(`pi-search config: unsupported field ${label}.${unknown}`);
 	return obj;
 }
 
@@ -39,7 +40,7 @@ export async function loadConfig(agentDir: string, env: Environment) {
 			if (fetch.allowRemoteExtraction !== undefined) defaults.PI_SEARCH_ALLOW_REMOTE_EXTRACTION = bool(fetch.allowRemoteExtraction, "fetch.allowRemoteExtraction") ? "1" : "0";
 		}
 		if (root.search !== undefined) {
-			const search = record(root.search, "search", ["primary", "executionModel", "fallbacks", "allowMetered", "preferFree", "braveFreeOnly"]);
+			const search = record(root.search, "search", ["primary", "executionModel", "fallbacks", "allowMetered"]);
 			if (search.primary !== undefined) defaults.PI_SEARCH_PROVIDER = string(search.primary, "search.primary");
 			if (search.executionModel !== undefined) defaults.PI_SEARCH_MODEL = string(search.executionModel, "search.executionModel");
 			if (search.fallbacks !== undefined) {
@@ -47,19 +48,14 @@ export async function loadConfig(agentDir: string, env: Environment) {
 				defaults.PI_SEARCH_FALLBACK_PROVIDERS = search.fallbacks.map(x => string(x, "search.fallbacks")).join(",");
 			}
 			if (search.allowMetered !== undefined) defaults.PI_SEARCH_ALLOW_METERED = bool(search.allowMetered, "search.allowMetered") ? "1" : "0";
-			if (search.preferFree !== undefined) defaults.PI_SEARCH_PREFER_FREE = bool(search.preferFree, "search.preferFree") ? "1" : "0";
-			if (search.braveFreeOnly !== undefined) defaults.PI_SEARCH_BRAVE_FREE_ONLY = bool(search.braveFreeOnly, "search.braveFreeOnly") ? "1" : "0";
 		}
 	}
 	// Validate file settings independently so environment overrides do not hide invalid config.
 	searchPreferences(defaults);
-	const merged = { ...defaults, ...env };
+	const merged = { ...defaults, ...Object.fromEntries(Object.entries(env).filter(([, value]) => value !== undefined)) };
 	return {
 		preferences: searchPreferences(merged),
 		firecrawlLocal: merged.PI_SEARCH_FIRECRAWL_LOCAL === "1",
 		allowRemoteExtraction: merged.PI_SEARCH_ALLOW_REMOTE_EXTRACTION === "1",
-		braveFreeOnly: merged.PI_SEARCH_BRAVE_FREE_ONLY !== "0",
-		billingPolicy: merged.PI_SEARCH_ALLOW_METERED !== undefined && merged.PI_SEARCH_ALLOW_METERED !== "1" ? "free-only" as const
-			: merged.PI_SEARCH_PREFER_FREE === "1" ? "prefer-free" as const : "allow-configured-metered" as const,
 	};
 }

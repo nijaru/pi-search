@@ -82,8 +82,7 @@ fallback list; unrelated cached logins are never used automatically.
 Set `search.allowMetered: false` (or `PI_SEARCH_ALLOW_METERED=0`) to
 disable all potentially metered alternatives, including those in a custom
 fallback list. This does not disable the active native path or an explicitly
-chosen primary. Prefer-free moves Brave immediately after Firecrawl without
-claiming that Brave is free. The first successful backend ends the search.
+chosen primary. The first successful backend ends the search.
 
 Firecrawl receives the query and optional domain filters (not fetched page contents or credentials) at its hosted API.
 It is accountless and quota-limited, not a local search index. Use an explicit fallback list without `firecrawl` to opt out. Firecrawl supports either included or excluded domains (not both); hard dates, social and other unsupported controls skip it. Keyless quota refusals advance to the next admitted backend and temporarily cool down Firecrawl for the extension instance. Subscription quota and billing are unknown, not reported as free;
@@ -141,8 +140,9 @@ No configuration is required. Optional user routing settings live in
 
 Omit `fallbacks` to use the default order; a supplied list replaces it. An
 empty list disables alternatives. Set `allowMetered: false` for keyless-only
-fallbacks. Optional `primary`, `executionModel`, `preferFree` and `braveFreeOnly` map to
-existing routing settings. Explicit environment settings override the file.
+fallbacks. The four optional search settings are `primary`, `executionModel`
+(requires a named native primary), `fallbacks` and `allowMetered` (default true).
+Explicit environment settings override the file.
 Credentials remain separate; do not put secrets in this file. Reload Pi after
 changes.
 
@@ -235,22 +235,15 @@ export EXA_API_KEY=...
 export DEEPSEEK_API_KEY=...            # $0.75 per 1K successful requests
 # Disable potentially metered fallback providers (enabled by default if configured):
 # export PI_SEARCH_ALLOW_METERED=0
-# Prefer paced Brave after the active native path and Firecrawl.
-# This changes ordering, not billing admission.
-# export PI_SEARCH_PREFER_FREE=1
 
 # Optional last-resort keyword/fresh search
 export BRAVE_API_KEY=...
-# Brave is paced at one request start per second by default; this does not
+# Brave is paced internally at one request start per second; this does not
 # guarantee free capacity.
-# export PI_SEARCH_BRAVE_FREE_ONLY=1
 
 # Explicit secondary providers
 export PARALLEL_API_KEY=...
 export X_API_BEARER_TOKEN=...         # explicit official X API search
-# Optional: to disable Brave's default pacing:
-# export PI_SEARCH_BRAVE_FREE_ONLY=0
-# export PI_SEARCH_ALLOW_METERED=1
 
 ```
 
@@ -479,6 +472,11 @@ mistaken for publishing-post IDs. If X hides that page, supply its publishing
 post URL instead.
 
 ### Tool-call migration
+
+Remove retired `search.preferFree` and `search.braveFreeOnly` fields from
+`config.json`; their former environment variables are ignored. To prioritize
+Brave, use `fallbacks: ["firecrawl", "brave", "exa", "deepseek", "parallel"]`.
+Brave quota pacing is internal and no longer configurable.
 
 The current search schema accepts only `query`, `maxResults`, `domains`,
 `dateRange`, `mode`, and `x`. Move `advanced.mode` to `mode` and

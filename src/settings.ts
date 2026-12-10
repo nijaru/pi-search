@@ -4,6 +4,8 @@ export interface SearchPreferences {
 	readonly primary?: SearchProviderHintId;
 	readonly executionModel?: string;
 	readonly fallbacks?: readonly SearchProviderHintId[];
+	/** Defaults true; false excludes potentially metered alternatives, not the primary. */
+	readonly allowMetered: boolean;
 }
 
 function provider(value: string | undefined, name: string): SearchProviderHintId | undefined {
@@ -25,5 +27,7 @@ export function searchPreferences(env: Readonly<Record<string, string | undefine
 	const model = env.PI_SEARCH_MODEL?.trim();
 	if (model !== undefined && (model.length === 0 || model.length > 500)) throw new Error("PI_SEARCH_MODEL must contain 1-500 characters");
 	if (model !== undefined && primary === undefined) throw new Error("PI_SEARCH_MODEL requires an explicit PI_SEARCH_PROVIDER");
-	return { primary, fallbacks, executionModel: model };
+	const metered = env.PI_SEARCH_ALLOW_METERED;
+	if (metered !== undefined && metered !== "0" && metered !== "1") throw new Error("PI_SEARCH_ALLOW_METERED must be 0 or 1");
+	return { primary, fallbacks, executionModel: model, allowMetered: metered !== "0" };
 }
