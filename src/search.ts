@@ -258,7 +258,8 @@ export function validateSearchRequest(request: SearchRequest): SearchRequest {
 		throw invalidRequest("Search mode must be auto, keyword, or fresh");
 	}
 	const filters = normalizeSearchFilters(request.domains, request.dateRange);
-	const social = normalizeSocial(request.social);
+	if (request.scope !== undefined && request.scope !== "x") throw invalidRequest("Search scope must be x when supplied");
+	const social = normalizeSocial(request.social) ?? (request.scope === "x" ? {} : undefined);
 	const userLocation = normalizeLocation(request.userLocation);
 	const searchContentTypes = normalizeContentTypes(request.searchContentTypes);
 	const imageSettings = normalizeImageSettings(request.imageSettings);

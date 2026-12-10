@@ -19,7 +19,7 @@ const quote = (value: string) => process.platform === "win32" ? `"${value}"` : `
 async function register() {
 	const names: string[] = [];
 	const commands: string[] = [];
-	const enums: string[][] = [];
+	const schemas: string[][] = [];
 	const tools = new Map<string, WebSearchTool>();
 	let shutdown = async () => {};
 	let xCommand: (args: string, ctx: never) => Promise<void>;
@@ -29,12 +29,12 @@ async function register() {
 		registerTool(tool: WebSearchTool) {
 			names.push(tool.name);
 			tools.set(tool.name, tool);
-			if (tool.name !== "web_fetch") enums.push(tool.parameters.properties.advanced.properties.provider.enum);
+			if (tool.name !== "web_fetch") schemas.push(Object.keys(tool.parameters.properties));
 		},
 	} as never);
 	shutdowns.push(shutdown);
-	const search = (provider: string, signal?: AbortSignal) => tools.get("web_search")!.execute("test-call", { query: "q", advanced: { provider } } as never, signal, undefined, { modelRegistry: { getAvailable: () => [] } } as never);
-	return { names, commands, enums, tools, search, shutdown, xCommand: xCommand! };
+	const search = (signal?: AbortSignal) => tools.get("web_search")!.execute("test-call", { query: "q" }, signal, undefined, { modelRegistry: { getAvailable: () => [] } } as never);
+	return { names, commands, schemas, tools, search, shutdown, xCommand: xCommand! };
 }
 
 describe("extension registration", () => {
@@ -65,57 +65,20 @@ describe("extension registration", () => {
 		expect(commands).toEqual(["search-x"]);
 	});
 
-	it("exposes Cloudflare only with credentials and an explicit valid upstream", async () => {
-		process.env.CLOUDFLARE_ACCOUNT_ID = "test-account";
-		process.env.CLOUDFLARE_API_TOKEN = "test-token";
-		for (const upstream of ["", "invalid", "exa"]) {
-			process.env.PI_SEARCH_CLOUDFLARE_PROVIDER = upstream;
-			const { enums } = await register();
-			expect(enums).toHaveLength(1);
-			for (const values of enums) expect(values.includes("cloudflare")).toBe(upstream === "exa");
+	it("keeps the agent schema independent of credentials and rejects legacy billing overrides before I/O", async () => {
+		process.env.EXA_API_KEY = "test-key";
+		process.env.BRAVE_API_KEY = "test-key";
+		const { schemas, tools } = await register();
+		expect(schemas).toEqual([["query", "maxResults", "domains", "dateRange", "mode", "x"]]);
+		for (const extra of [{ advanced: { provider: "exa" } }, { provider: "brave" }, { fetch: {} }]) {
+			await expect(tools.get("web_search")!.execute("invalid", { query: "q", ...extra } as never, undefined, undefined, {} as never)).rejects.toMatchObject({ code: "WEB_SEARCH_INVALID_REQUEST" });
 		}
 	});
 
-	it("exposes DeepSeek only when its env key is nonempty after trimming", async () => {
-		for (const value of [undefined, "   ", "test-key"] as const) {
-			if (value === undefined) delete process.env.DEEPSEEK_API_KEY;
-			else process.env.DEEPSEEK_API_KEY = value;
-			const { enums } = await register();
-			expect(enums).toHaveLength(1);
-			for (const values of enums) expect(values.includes("deepseek")).toBe(value === "test-key");
-		}
-	});
-
-	it("exposes command-only direct providers in the search schema without bypassing enable gates or mutating env", async () => {
-		await mkdir(join(dir, "pi-search"));
-		const script = join(dir, "credential.cjs");
-		await writeFile(script, 'process.stdout.write("test-key\\n");');
-		const command = `!${quote(process.execPath)} ${quote(script)}`;
-		await writeFile(join(dir, "pi-search", "credentials.json"), JSON.stringify(Object.fromEntries([
-			"BRAVE_API_KEY", "EXA_API_KEY", "DEEPSEEK_API_KEY", "PARALLEL_API_KEY", "X_API_BEARER_TOKEN", "CLOUDFLARE_API_TOKEN",
-		].map((name) => [name, command]))));
-		for (const enabled of [false, true]) {
-			process.env.CLOUDFLARE_ACCOUNT_ID = "test-account";
-			process.env.PI_SEARCH_CLOUDFLARE_PROVIDER = enabled ? "exa" : "";
-			const { enums } = await register();
-			expect(enums).toHaveLength(1);
-			for (const values of enums) {
-				for (const provider of ["brave", "exa", "deepseek", "parallel", "x"]) expect(values).toContain(provider);
-				expect(values.includes("cloudflare")).toBe(enabled);
-				expect(values).not.toContain("brave-answers");
-				expect(values).not.toContain("parallel-responses");
-			}
-			for (const name of ["BRAVE_API_KEY", "EXA_API_KEY", "DEEPSEEK_API_KEY", "PARALLEL_API_KEY", "X_API_BEARER_TOKEN", "CLOUDFLARE_API_TOKEN"]) {
-				expect(process.env[name]).toBeUndefined();
-			}
-		}
-	});
-
-	it("advertises configured commands without executing them during registration or X status", async () => {
+	it("does not execute configured commands at registration or X status", async () => {
 		await mkdir(join(dir, "pi-search"));
 		await writeFile(join(dir, "pi-search", "credentials.json"), JSON.stringify({ EXA_API_KEY: "!exit 7" }));
-		const { enums, xCommand, shutdown } = await register();
-		for (const values of enums) expect(values).toContain("exa");
+		const { xCommand, shutdown } = await register();
 		const notices: string[] = [];
 		await xCommand("status", { ui: { notify: (text: string) => notices.push(text) } } as never);
 		expect(notices[0]).toContain("X access: auto");
@@ -136,17 +99,19 @@ describe("extension registration", () => {
 			keys.push(new Headers(init.headers).get("x-api-key")!);
 			return Response.json({ results: [{ url: "https://example.com/", title: "Example" }] });
 		}) as unknown as typeof fetch;
+		process.env.PI_SEARCH_PROVIDER = "exa";
+		process.env.PI_SEARCH_FALLBACK_PROVIDERS = "";
 		const { search, shutdown } = await register();
 		process.env.EXA_API_KEY = "changed-after-load";
-		await Promise.all([search("exa"), search("exa")]);
-		await search("exa");
+		await Promise.all([search(), search()]);
+		await search();
 		expect(keys).toEqual(["env-test-command", "env-test-command", "env-test-command"]);
 		expect(await readFile(join(dir, "runs"), "utf8")).toBe("1");
 		expect(process.env.EXA_API_KEY).toBe("changed-after-load");
-		await expect(search("brave")).rejects.toMatchObject({ code: "WEB_SEARCH_AUTH", fallbackSafe: true });
+		// Unselected Brave command must never run.
 		expect(keys).toHaveLength(3);
 		await shutdown();
-		await expect(search("exa")).rejects.toMatchObject({ code: "WEB_SEARCH_CANCELED" });
+		await expect(search()).rejects.toMatchObject({ code: "WEB_SEARCH_CANCELED" });
 		expect(keys).toHaveLength(3);
 	});
 
@@ -158,11 +123,12 @@ describe("extension registration", () => {
 		process.env.PI_SEARCH_FALLBACK_PROVIDERS = "deepseek";
 		let calls = 0;
 		globalThis.fetch = (async () => { calls++; return Response.json({ results: [{ url: "https://example.com/", snippet: "Evidence" }] }); }) as unknown as typeof fetch;
-		const { tools, search } = await register();
+		const { tools } = await register();
 		const response = await tools.get("web_search")!.execute("call", { query: "q" }, undefined, undefined, {} as never);
 		expect(response.details).toMatchObject({ provider: "deepseek", attemptedProviders: ["exa", "deepseek"] });
 		expect(calls).toBe(1);
-		await expect(search("exa")).rejects.toMatchObject({ code: "WEB_SEARCH_AUTH", fallbackSafe: true });
+		process.env.PI_SEARCH_FALLBACK_PROVIDERS = "";
+		await expect((await register()).search()).rejects.toMatchObject({ code: "WEB_SEARCH_AUTH", fallbackSafe: true });
 		expect(calls).toBe(1);
 	});
 
@@ -194,18 +160,21 @@ describe("extension registration", () => {
 			requests.push({ url: String(url), authorization: new Headers(init.headers).get("authorization"), body: JSON.parse(String(init.body)) });
 			return Response.json({ items: [{ url: "https://example.com/", title: "Example" }] });
 		}) as unknown as typeof fetch;
+		process.env.PI_SEARCH_PROVIDER = "cloudflare";
 		const { search } = await register();
 		for (const key of ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "PI_SEARCH_CLOUDFLARE_PROVIDER", "PI_SEARCH_CLOUDFLARE_GATEWAY_ID", "PI_SEARCH_CLOUDFLARE_BYOK_ALIAS"]) process.env[key] = "changed";
-		await search("cloudflare");
+		await search();
 		expect(requests).toEqual([{
 			url: "https://api.cloudflare.com/client/v4/accounts/test-account/ai/websearch/",
 			authorization: "Bearer test-token",
-			body: { query: "q", provider: "exa", limit: 10, options: { gateway: { id: "test-gateway" } }, byokAlias: "test-alias" },
+			body: { query: "q", provider: "exa", limit: 8, options: { gateway: { id: "test-gateway" } }, byokAlias: "test-alias" },
 		}]);
 	});
 
 	it("retains Brave quota observations across calls and resets them only on a new extension instance", async () => {
 		process.env.BRAVE_API_KEY = "test-key";
+		process.env.PI_SEARCH_PROVIDER = "brave";
+		process.env.PI_SEARCH_FALLBACK_PROVIDERS = "";
 		let requests = 0;
 		globalThis.fetch = (async () => {
 			requests++;
@@ -214,12 +183,12 @@ describe("extension registration", () => {
 			});
 		}) as unknown as typeof fetch;
 		const first = await register();
-		await first.search("brave");
-		await expect(first.search("brave")).rejects.toMatchObject({ code: "WEB_SEARCH_RATE_LIMIT" });
+		await first.search();
+		await expect(first.search()).rejects.toMatchObject({ code: "WEB_SEARCH_RATE_LIMIT" });
 		expect(requests).toBe(1);
 		await first.shutdown();
 		const reloaded = await register();
-		await reloaded.search("brave");
+		await reloaded.search();
 		expect(requests).toBe(2);
 	});
 
@@ -264,7 +233,7 @@ describe("extension registration", () => {
 		})) as unknown as typeof fetch;
 		const { tools } = await register();
 		const result = await tools.get("web_search")!.execute("call", {
-			query: "IANA time zones", domains: { include: ["iana.org"] }, maxResults: 1, advanced: { answerMode: "auto" },
+			query: "IANA time zones", domains: { include: ["iana.org"] }, maxResults: 1,
 		}, undefined, undefined, { model, modelRegistry } as never);
 		expect(result.usage).toMatchObject({ input: 7, output: 3, totalTokens: 10 });
 		expect(result.usage?.cost.totalFromProvider).toBeUndefined();
@@ -272,7 +241,7 @@ describe("extension registration", () => {
 		expect(text).toContain("Usage: 7 input tokens; 3 output tokens");
 		if (hasSources) {
 			expect(result.details?.results.map(source => source.url)).toEqual(["https://iana.org/time-zones"]);
-			expect(result.details?.answer?.citations).toMatchObject([{ url: "https://iana.org/time-zones" }]);
+			expect(result.details?.answer).toBeUndefined();
 		} else {
 			expect(result.isError).toBe(true);
 			expect(text).toContain('"requestId":"codex-response"');
@@ -327,22 +296,21 @@ describe("extension registration", () => {
 			getApiKeyAndHeaders: async () => ({ ok: true as const, baseUrl: "https://resolved.example/meta/v1", headers: { authorization: "Bearer registry-token" } }),
 		};
 		const { tools } = await register();
-		const userLocation = { type: "approximate" as const, country: "GB" };
-		const result = await tools.get("web_search")!.execute("call", { query: "q", userLocation, advanced: { searchContextSize: "low" } }, undefined, undefined, { model, modelRegistry } as never);
+		const result = await tools.get("web_search")!.execute("call", { query: "q" }, undefined, undefined, { model, modelRegistry } as never);
 		expect(requests).toEqual([{
 			url: "https://resolved.example/meta/v1/responses", authorization: "Bearer registry-token", model: model.id,
-			tools: [{ type: "web_search", search_context_size: "low", user_location: userLocation }], include: ["web_search_call.results"],
+			tools: [{ type: "web_search" }], include: ["web_search_call.results"],
 		}]);
 		expect(result.details).toMatchObject({ provider: "meta", executionModel: model.id, results: [{ url: "https://example.com/", excerpt: "Retrieved text", excerptKind: "provider-excerpt" }] });
-		expect(result.details?.appliedOptions).toEqual(expect.arrayContaining(["searchContextSize", "userLocation"]));
 		expect(result.usage).toMatchObject({ totalTokens: 5, cost: { total: 0 } });
 		expect(result.usage?.cost.totalFromProvider).toBeUndefined();
 	});
 
 	it.each([0, 0.007])("reports Exa's billed total of %d USD to Pi", async (costUsd) => {
 		process.env.EXA_API_KEY = "test-key";
+		process.env.PI_SEARCH_PROVIDER = "exa";
 		globalThis.fetch = (async () => Response.json({ costDollars: { total: costUsd }, results: [{ url: "https://example.com/" }] })) as unknown as typeof fetch;
-		const result = await (await register()).search("exa");
+		const result = await (await register()).search();
 		expect(result.usage?.cost).toMatchObject({ total: costUsd, totalFromProvider: true });
 	});
 
@@ -366,7 +334,9 @@ describe("extension registration", () => {
 		const ctx = { model, modelRegistry } as never;
 		const result = await search.execute("auto", args, undefined, undefined, ctx);
 		expect(result.details).toMatchObject({ provider: "exa", attemptedProviders: ["exa"] });
-		await expect(search.execute("native", { ...args, advanced: { provider: "native" } }, undefined, undefined, ctx)).rejects.toThrow(/up to 5/);
+		process.env.PI_SEARCH_PROVIDER = "xai";
+		const pinned = await register();
+		await expect(pinned.tools.get("web_search")!.execute("pinned", args, undefined, undefined, ctx)).rejects.toThrow(/up to 5/);
 	});
 
 	it("keeps native Claude evidence and usage rather than falling back after a later hosted search error", async () => {
@@ -390,7 +360,7 @@ describe("extension registration", () => {
 			getApiKeyAndHeaders: async () => ({ ok: true as const, baseUrl: "https://resolved.example", apiKey: "test-key" }),
 		};
 		const { tools } = await register();
-		const result = await tools.get("web_search")!.execute("call", { query: "q", maxResults: 1, advanced: { answerMode: "auto" } }, undefined, undefined, { model, modelRegistry } as never);
+		const result = await tools.get("web_search")!.execute("call", { query: "q", maxResults: 1 }, undefined, undefined, { model, modelRegistry } as never);
 		expect(result.details).toMatchObject({ provider: "anthropic", executionModel: model.id, attemptedProviders: ["anthropic"], results: [{ url: "https://example.com/", excerpt: "Excerpt", excerptKind: "provider-excerpt" }] });
 		expect(result.details?.answer).toBeUndefined();
 		expect(result.details?.warnings).toContainEqual(expect.objectContaining({ code: "partial-results", message: expect.stringContaining("max_uses_exceeded") }));
@@ -438,7 +408,9 @@ describe("extension registration", () => {
 		expect(result.details?.warnings).toContainEqual(expect.objectContaining({ code: "provider-fallback" }));
 	});
 
-	it("searches with no credentials through Firecrawl and does not forward authorization", async () => {
+	it("searches through Firecrawl without using cached paid credentials or forwarding authorization", async () => {
+		process.env.BRAVE_API_KEY = "test-key";
+		process.env.EXA_API_KEY = "test-key";
 		globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
 			expect(String(url)).toBe("https://api.firecrawl.dev/v2/search");
 			expect(new Headers(init?.headers).has("authorization")).toBe(false);

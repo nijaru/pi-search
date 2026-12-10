@@ -1,7 +1,6 @@
 import { describe, expect, it, jest, setSystemTime } from "bun:test";
 import type { FetchedContent, Provider, SearchRequest, SearchResponse } from "./contracts";
 import { createProviderError } from "./errors";
-import { SafeFetchError } from "./fetch-errors";
 import { createWebSearchTool, renderSearchResponse, renderSearchResult } from "./search-tool";
 import { createSearchRouter } from "./router";
 import { executeSearch, executeSearchPlan, validateSearchRequest } from "./search";
@@ -77,7 +76,7 @@ describe("search boundary", () => {
 			expect(received.social).toBeUndefined();
 			return successResponse();
 		});
-		const route = createSearchRouter({ providers: [provider], braveFreeCapacityConfigured: true });
+		const route = createSearchRouter({ providers: [provider], primary: "brave" });
 		await executeSearchPlan(route(request, {} as never), request);
 	});
 
@@ -352,150 +351,15 @@ describe("search boundary", () => {
 		} finally { setSystemTime(); }
 	});
 
-	it("preserves opaque percent-encoded source URLs through rendering and enrichment", async () => {
+	it("preserves opaque percent-encoded source URLs in model output", async () => {
 		const nested = "https://help.openai.com/en/articles/20001106-codex-rate-card%25252525252560.apk";
-		let fetchedUrl = "";
 		const tool = createWebSearchTool(makeProvider(async (request) => ({
-			query: request.query,
+			...successResponse(request.query),
 			results: [{ url: nested, provider: "brave", searchQuery: request.query, title: "Codex rate card" }],
-			answer: { text: `See [the rate card](${nested})`, contentTrust: "untrusted", provider: "brave", citations: [{ url: nested }] },
-			provider: "brave",
-			appliedOptions: [],
-			warnings: [],
-		})), {
-			fetcher: async (request) => {
-				fetchedUrl = request.url;
-				return { url: nested, content: "Rate card", contentTrust: "untrusted", outputFormat: "markdown", extraction: "markdown", fetchedAt: "2026-01-01T00:00:00.000Z", status: 200, redirectCount: 0, bytesRead: 9, truncated: false, offset: 0, warnings: [] };
-			},
-		});
-		const result = await tool.execute("call-1", { query: "q", fetch: { maxResults: 1 }, advanced: { answerMode: "auto" } }, undefined, undefined, {} as never);
-		expect(result.details?.results[0]).toMatchObject({ url: nested });
-		expect(result.details?.results[0]?.sourceUrl).toBeUndefined();
-		expect(fetchedUrl).toBe(nested);
-		const content = result.content[0];
-		expect(content.type).toBe("text");
-		if (content.type === "text") {
-			expect(content.text).toContain(nested);
-			expect(content.text).toContain("%252525");
-			expect(content.text).toContain("the rate card");
-		}
-	});
-
-	it("enriches selected sources through the bounded fetch path only when requested", async () => {
-		const page: FetchedContent = {
-			url: "https://example.com/",
-			content: "Readable source content",
-			contentTrust: "untrusted",
-			outputFormat: "markdown",
-			extraction: "markdown",
-			fetchedAt: "2026-01-01T00:00:00.000Z",
-			status: 200,
-			redirectCount: 0,
-			bytesRead: 24,
-			truncated: false,
-			offset: 0,
-			warnings: [],
-		};
-		let fetchedUrl = "";
-		const tool = createWebSearchTool(makeProvider(async (request) => ({
-			...successResponse(request.query),
-			results: [{ ...successResponse(request.query).results[0]!, sourcePageUrl: "https://example.com/source-page" }],
-		})), {
-			fetcher: async (request) => { fetchedUrl = request.url; return page; },
-		});
-		const result = await tool.execute("call-1", { query: "q", fetch: { maxResults: 1 } }, undefined, undefined, {} as never);
-		expect(fetchedUrl).toBe("https://example.com/source-page");
-		expect(result.details?.sourceContents?.[0]?.content).toBe("Readable source content");
-	});
-
-	it("bounds multibyte source enrichment and counts failed fetch attempts", async () => {
-		let attempts = 0;
-		const provider = makeProvider(async (request) => ({
-			...successResponse(request.query),
-			results: Array.from({ length: 3 }, (_, index) => ({ ...successResponse(request.query).results[0]!, url: `https://example.com/${index}` })),
-		}));
-		const tool = createWebSearchTool(provider, {
-			fetcher: async (request) => {
-				attempts += 1;
-				if (attempts === 1) throw new Error("source unavailable");
-				return {
-					url: request.url,
-					content: "🙂".repeat(8_000),
-					contentTrust: "untrusted" as const,
-					outputFormat: "markdown" as const,
-					extraction: "markdown" as const,
-					fetchedAt: "2026-01-01T00:00:00.000Z",
-					status: 200,
-					redirectCount: 0,
-					bytesRead: 32_000,
-					truncated: false,
-					offset: 0,
-					warnings: [],
-				};
-			},
-		});
-		const result = await tool.execute("call-1", { query: "q", fetch: { maxResults: 1 } }, undefined, undefined, {} as never);
-		expect(attempts).toBe(1);
-		expect(result.details?.sourceContents).toBeUndefined();
-		expect(result.details?.warnings).toContainEqual(expect.objectContaining({ code: "partial-results" }));
-
-		let boundedAttempts = 0;
-		const boundedTool = createWebSearchTool(provider, {
-			fetcher: async (request) => {
-				boundedAttempts += 1;
-				return {
-					url: request.url,
-					content: "🙂".repeat(8_000),
-					contentTrust: "untrusted" as const,
-					outputFormat: "markdown" as const,
-					extraction: "markdown" as const,
-					fetchedAt: "2026-01-01T00:00:00.000Z",
-					status: 200,
-					redirectCount: 0,
-					bytesRead: 32_000,
-					truncated: false,
-					offset: 0,
-					warnings: [],
-				};
-			},
-		});
-		const bounded = await boundedTool.execute("call-2", { query: "q", fetch: { maxResults: 3 } }, undefined, undefined, {} as never);
-		expect(boundedAttempts).toBe(2);
-		expect(bounded.details?.sourceContents).toHaveLength(1);
-		expect(new TextEncoder().encode(JSON.stringify(bounded.details)).byteLength).toBeLessThanOrEqual(45_000);
-	});
-
-	it.each([false, true])("preserves cancellation and known billing during source enrichment (billed: %j)", async (billed) => {
-		const controller = new AbortController();
-		const tool = createWebSearchTool(makeProvider(async (request) => ({
-			...successResponse(request.query),
-			...(billed ? { usage: { inputTokens: 10, outputTokens: 2, costUsd: 0.1 } } : {}),
-		})), {
-			fetcher: async (_request, signal) => await new Promise<FetchedContent>((_resolve, reject) => {
-				if (signal === undefined) return reject(new Error("missing signal"));
-				signal.addEventListener("abort", () => reject(new SafeFetchError({ kind: "canceled", message: "Fetch canceled" })), { once: true });
-			}),
-		});
-		const pending = tool.execute("call-1", { query: "q", fetch: {} }, controller.signal, undefined, {} as never);
-		await Bun.sleep(1);
-		controller.abort();
-		if (billed) {
-			expect(await pending).toMatchObject({ isError: true, usage: { input: 10, output: 2, totalTokens: 12, cost: { total: 0.1 } } });
-		} else {
-			await expect(pending).rejects.toMatchObject({ code: "WEB_SEARCH_CANCELED" });
-		}
-	});
-
-	it("keeps completed results when source enrichment hits the search deadline", async () => {
-		const tool = createWebSearchTool(makeProvider(async (request) => successResponse(request.query)), {
-			timeoutMs: 30,
-			fetcher: async (_request, signal) => await new Promise<FetchedContent>((_resolve, reject) => {
-				signal?.addEventListener("abort", () => reject(new SafeFetchError({ kind: "canceled", message: "Fetch canceled" })), { once: true });
-			}),
-		});
-		const result = await tool.execute("call-1", { query: "q", fetch: { maxResults: 1 } }, undefined, undefined, {} as never);
-		expect(result.details?.results.length).toBeGreaterThan(0);
-		expect(result.details?.warnings).toContainEqual(expect.objectContaining({ message: expect.stringContaining("deadline") }));
+		})));
+		const result = await tool.execute("call-1", { query: "q" }, undefined, undefined, {} as never);
+		expect(result.details?.results[0]?.url).toBe(nested);
+		expect(result.content[0]).toMatchObject({ type: "text", text: expect.stringContaining(nested) });
 	});
 
 	it("classifies the tool deadline as timeout rather than cancellation", async () => {
@@ -690,7 +554,7 @@ describe("search boundary", () => {
 		});
 	});
 
-	it("bounds model-visible output while retaining a typed provider answer", async () => {
+	it("bounds excerpts and suppresses provider answers at the agent boundary", async () => {
 		const provider = makeProvider(async () => ({
 			...successResponse(),
 			results: Array.from({ length: 20 }, (_, index) => ({
@@ -707,12 +571,12 @@ describe("search boundary", () => {
 			},
 		}));
 		const tool = createWebSearchTool(provider);
-		const result = await tool.execute("call-1", { query: "q", maxResults: 20, advanced: { answerMode: "auto" } }, undefined, undefined, {} as never);
+		const result = await tool.execute("call-1", { query: "q", maxResults: 20 }, undefined, undefined, {} as never);
 		const text = result.content[0];
 		expect(text.type).toBe("text");
 		if (text.type === "text") expect(new TextEncoder().encode(text.text).byteLength).toBeLessThanOrEqual(45_000);
-		expect(result.details?.warnings.at(-1)).toMatchObject({ code: "partial-results" });
-		expect(result.details?.answer?.text).toBe("provider-grounded answer");
+		expect(result.details?.results.every(item => (item.excerpt?.length ?? 0) <= 1_000)).toBe(true);
+		expect(result.details?.answer).toBeUndefined();
 	});
 
 	it("selects a provider per active Pi model and passes model auth context", async () => {

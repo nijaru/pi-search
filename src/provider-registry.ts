@@ -13,7 +13,7 @@ import { createSearchRouter } from "./router";
 import { createXProvider } from "./x";
 import { createXAIProvider } from "./xai";
 import { loadDirectCredentials, type SecretName } from "./credentials";
-import { SEARCH_PROVIDER_HINT_IDS, type Provider } from "./contracts";
+import type { Provider } from "./contracts";
 import { createProviderError } from "./errors";
 import type { loadConfig } from "./config";
 
@@ -48,9 +48,7 @@ export async function createProviderRegistry(agentDir: string, config: Awaited<R
 			},
 		};
 	}
-	// Brave is a conservative last-resort path: pace starts at 1 RPS and never claims
-	// to know the account's billing balance. Set `=0` only with explicit metered
-	// opt-in when that pacing is intentionally not wanted.
+	// Brave pacing is independent of billing admission and does not prove free capacity.
 	const braveCapacity = new BraveQuotaTracker({ minimumIntervalMs: braveFreeOnly ? 1_000 : 0 });
 	const brave = directProvider("BRAVE_API_KEY", (apiKey) => createBraveProvider({ apiKey, capacityTracker: braveCapacity }));
 	const openai = createOpenAIProvider({ provider: "openai" });
@@ -79,7 +77,7 @@ export async function createProviderRegistry(agentDir: string, config: Awaited<R
 	})) : undefined;
 	const parallel = directProvider("PARALLEL_API_KEY", (apiKey) => createParallelProvider({ apiKey }));
 	const x = directProvider("X_API_BEARER_TOKEN", (bearerToken) => createXProvider({ bearerToken }));
-	// One configured registry owns both dispatch and the exposed provider hints.
+	// One configured registry owns dispatch; credentials alone are not spending admission.
 	const providers = [
 		openai, codex, gemini, xai, xaiX, anthropic, meta, createFirecrawlProvider(),
 		...(credentials.has("EXA_API_KEY") ? [exa] : []),
@@ -92,10 +90,8 @@ export async function createProviderRegistry(agentDir: string, config: Awaited<R
 	const route = createSearchRouter({
 		providers,
 		...preferences,
-		braveFreeCapacityConfigured: braveFreeOnly,
 		braveCapacity,
 		billingPolicy,
 	});
-	const availableHints = SEARCH_PROVIDER_HINT_IDS.filter(id => providers.some(provider => provider.id === id));
-	return { route, availableHints, async shutdown() { stopped = true; await credentials.shutdown(); } };
+	return { route, async shutdown() { stopped = true; await credentials.shutdown(); } };
 }

@@ -253,6 +253,8 @@ export interface SearchRequest {
 	readonly domains?: DomainFilter;
 	/** Provider-enforced date range, when supported. */
 	readonly dateRange?: SearchDateRange;
+	/** Explicit X scope survives empty filters and repeated validation. */
+	readonly scope?: "x";
 	/** Provider-enforced social/X constraints, when supported. */
 	readonly social?: SocialSearchOptions;
 	/** Per-call model pin; requires a compatible explicit provider hint. */

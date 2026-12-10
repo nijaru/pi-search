@@ -17,7 +17,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 	const xBrowser = new XBrowserAccess(join(agentDir, "pi-search", "x"));
 	const snapshots = createFetchSnapshots();
 	const fetcherOptions = { xBrowser, snapshots, firecrawlLocal, allowRemoteExtraction };
-	registerWebSearch(pi, registry.route, { availableProviderHints: registry.availableHints, fetcherOptions });
+	registerWebSearch(pi, registry.route);
 	registerWebFetch(pi, fetcherOptions);
 	pi.on("session_shutdown", async () => {
 		snapshots.close();
