@@ -140,22 +140,22 @@ describe("search backend policy", () => {
 		const route = createSearchRouter({ providers: [xai, xaiX], primary: "xai" });
 		expect(() => route({ query: "q", dateRange: { from: "2026-01-01" } }, context())).toThrow(/date range/);
 		expect(() => route({ query: "q", social: { includeHandles: ["one"] } }, context())).toThrow(/social\/X/);
-		expect(route({ query: "q", providerHint: "xai-x", social: { includeHandles: ["one"] } }, context()).providers[0].id).toBe("xai-x");
+		expect(route({ query: "q", providerHint: "xai-x", social: { includeHandles: ["one"] } }, context(xaiModel)).providers[0].id).toBe("xai-x");
 	});
 	it("enforces combined domain, handle, and media capabilities", () => {
 		const limited = provider("anthropic", { domainFilter: true, combinedDomainFilters: false }, true);
 		const models = [model("anthropic", "anthropic-messages")];
-		const route = createSearchRouter({ providers: [limited, xaiX] });
+		const route = createSearchRouter({ providers: [limited, xaiX], fallbacks: ["anthropic", "xai-x"] });
 		expect(() => route({ query: "q", providerHint: "anthropic", domains: { include: ["a.com"], exclude: ["b.com"] } }, context(undefined, models))).toThrow(/domain filters/);
 		expect(() => route({ query: "q", providerHint: "xai-x", social: { includeHandles: ["one"], excludeHandles: ["two"] } }, context())).toThrow(/social\/X/);
 		const supported = provider("x", { social: true, handleFilter: true, combinedHandleFilters: true });
-		expect(createSearchRouter({ providers: [supported] })({ query: "q", providerHint: "x", social: { includeHandles: ["one"], excludeHandles: ["two"] } }, context()).providers[0].id).toBe("x");
-		expect(() => createSearchRouter({ providers: [supported] })({ query: "q", providerHint: "x", social: { understandImages: true } }, context())).toThrow(/social\/X/);
+		expect(createSearchRouter({ providers: [supported], fallbacks: ["x"] })({ query: "q", providerHint: "x", social: { includeHandles: ["one"], excludeHandles: ["two"] } }, context()).providers[0].id).toBe("x");
+		expect(() => createSearchRouter({ providers: [supported], fallbacks: ["x"] })({ query: "q", providerHint: "x", social: { understandImages: true } }, context())).toThrow(/social\/X/);
 	});
 	it.each(["searchContextSize", "returnTokenBudget", "externalWebAccess", "userLocation", "searchContentTypes", "imageSettings"] as const)("does not drop %s", field => {
 		const values = { searchContextSize: "low", returnTokenBudget: "default", externalWebAccess: false, userLocation: { type: "approximate", country: "US" }, searchContentTypes: ["image"], imageSettings: { caption: true } };
 		const request = { query: "q", providerHint: "exa", [field]: values[field], ...(field === "imageSettings" ? { searchContentTypes: ["image"] } : {}) } as SearchRequest;
-		expect(() => createSearchRouter({ providers: [exa] })(request, context())).toThrow(/cannot satisfy/);
+		expect(() => createSearchRouter({ providers: [exa], primary: "exa" })(request, context())).toThrow(/cannot satisfy/);
 	});
 	it("preflights real adapter limits that coarse capability flags cannot express", () => {
 		const route = createSearchRouter({ providers: [

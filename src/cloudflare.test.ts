@@ -46,11 +46,11 @@ describe("CloudflareProvider", () => {
 		}
 	});
 
-	it("preserves gateway provenance through both public tool entry points", async () => {
+	it("preserves gateway provenance through the search tool", async () => {
 		const configured = provider({ fetchImpl: async () => response({ ...payload, items: [{ url: "https://EXAMPLE.com/page#part", description: "evidence" }] }) });
 		const searchTool = createWebSearchTool(configured);
 		const context = { modelRegistry: { getAvailable: () => [] } } as never;
-		const result = await searchTool.execute("call", { query: "q", advanced: { provider: "cloudflare" } }, undefined, undefined, context);
+		const result = await searchTool.execute("call", { query: "q" }, undefined, undefined, context);
 		expect(result.details).toMatchObject({ provider: "cloudflare", upstreamProvider: "exa", results: [{ sourceUrl: "https://EXAMPLE.com/page#part", upstreamProvider: "exa" }] });
 		expect(result.content).toMatchObject([{ type: "text", text: expect.stringContaining("cloudflare/exa") }]);
 	});

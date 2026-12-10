@@ -85,8 +85,7 @@ export function createSearchRouter(options: SearchRouterOptions): SearchProvider
 			}
 			if (!hasModel(id, context, modelId)) return fail(`No available ${id} search model${modelId === undefined ? "" : ` matching ${modelId}`}`);
 			if (id === "brave" && !braveAllowed()) {
-				const exhausted = options.braveCapacity?.canAttempt() === false;
-				return createProviderError({ provider: id, kind: exhausted ? "rateLimit" : "unavailable", fallbackSafe: true, retryable: exhausted,
+				return createProviderError({ provider: id, kind: "rateLimit", fallbackSafe: true, retryable: true,
 					message: "Brave quota window is exhausted", rateLimits: options.braveCapacity?.snapshot() });
 			}
 		};
@@ -113,22 +112,6 @@ export function createSearchRouter(options: SearchRouterOptions): SearchProvider
 			return bind(id, modelId);
 		};
 
-		const active = activeBackend(context, request);
-		if (request.providerHint !== undefined) {
-			const id = request.providerHint === "native" ? activeBackend(context, request) : request.providerHint as SearchProviderHintId;
-			if (id === undefined) unavailable("Native search requires an active supported grounded model");
-			const configured = id === options.primary || options.fallbacks?.includes(id) === true;
-			if (id !== active && !configured && (options.fallbacks !== undefined || (policy === "free-only" ? id !== "firecrawl" : id === "cloudflare" || (id === "x" && request.social === undefined)))) unavailable(`Search provider ${id} is not admitted by user configuration`, id);
-			return { providers: [strict(id, request.providerHint === "native" ? context.model!.id : request.executionModel)] };
-		}
-
-		const preferred = options.primary ?? active;
-		const modelId = options.primary !== undefined ? options.executionModel
-			: active === "openai" && !supportsOpenAISearchModel(context.model!) ? undefined : context.model?.id;
-		const candidates: Provider[] = [];
-		if (options.primary !== undefined) candidates.push(strict(options.primary, modelId));
-		else if (preferred !== undefined && eligible(preferred, modelId)) candidates.push(bind(preferred, modelId));
-
 		// Dedicated retrieval precedes cross-provider model calls. Subscription
 		// quota is unknown, so off-provider native calls also require admission.
 		const direct: SearchProviderHintId[] = policy === "free-only" ? ["firecrawl"]
@@ -141,6 +124,22 @@ export function createSearchRouter(options: SearchRouterOptions): SearchProvider
 				"openai-codex", "openai", "gemini", request.social === undefined ? "xai" : "xai-x", "anthropic", "meta",
 			] as SearchProviderHintId[]),
 		];
+		const active = activeBackend(context, request);
+		if (request.providerHint !== undefined) {
+			const id = request.providerHint === "native" ? activeBackend(context, request) : request.providerHint as SearchProviderHintId;
+			if (id === undefined) unavailable("Native search requires an active supported grounded model");
+			const configured = id === options.primary || options.fallbacks?.includes(id) === true;
+			if (id !== active && !configured && !(options.fallbacks ?? defaults).includes(id)) unavailable(`Search provider ${id} is not admitted by user configuration`, id);
+			return { providers: [strict(id, request.providerHint === "native" ? context.model!.id : request.executionModel)] };
+		}
+
+		const preferred = options.primary ?? active;
+		const modelId = options.primary !== undefined ? options.executionModel
+			: active === "openai" && !supportsOpenAISearchModel(context.model!) ? undefined : context.model?.id;
+		const candidates: Provider[] = [];
+		if (options.primary !== undefined) candidates.push(strict(options.primary, modelId));
+		else if (preferred !== undefined && eligible(preferred, modelId)) candidates.push(bind(preferred, modelId));
+
 		const seen = new Set(candidates.map(provider => provider.id));
 		for (const id of options.fallbacks ?? defaults) {
 			if (seen.has(id)) continue;

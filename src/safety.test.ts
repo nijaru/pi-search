@@ -58,22 +58,18 @@ test("search reports nested usage to Pi", async () => {
 	expect(search.usage).toMatchObject({ input: 10, output: 2, totalTokens: 12, cost: { total: 0.1 } });
 });
 
-test("output bounds retain aligned cited answers and drop summaries whose sources were removed", async () => {
+test("output bounds retain complete source URLs without exposing provider summaries", async () => {
 	const results = Array.from({ length: 20 }, (_, i) => ({ url: `https://example.com/${i}/${"a".repeat(7900)}`, provider: "exa" as const, searchQuery: "q", title: "x".repeat(500) }));
 	for (const cited of [[results[0]!], results]) {
 		const citations = cited.map(({ url, title }) => ({ url, title }));
 		const tool = createWebSearchTool(adapter(async () => ({ ...evidence, results, answer: { text: "Answer", contentTrust: "untrusted", provider: "exa", citations } })));
-		const result = await tool.execute("call", { query: "q", maxResults: 20, advanced: { answerMode: "auto" } }, signal, undefined, {} as never);
+		const result = await tool.execute("call", { query: "q", maxResults: 20 }, signal, undefined, {} as never);
 		expect(Buffer.byteLength(JSON.stringify(result.details, null, 2))).toBeLessThanOrEqual(45000);
 		expect(Buffer.byteLength(result.content.map(item => item.type === "text" ? item.text : "").join(""))).toBeLessThanOrEqual(45000);
 		expect(result.details!.results.length).toBeGreaterThan(0);
 		expect(result.details!.results.length).toBeLessThan(results.length);
-		if (cited.length === 1) {
-			expect(result.details!.answer).toMatchObject({ text: "Answer", citations });
-			expect(result.details!.results.map(source => source.url)).toContain(cited[0]!.url);
-		} else {
-			expect(result.details!.answer).toBeUndefined();
-		}
+		expect(result.details!.answer).toBeUndefined();
+		expect(result.details!.results[0]!.url).toBe(results[0]!.url);
 	}
 });
 

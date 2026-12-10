@@ -100,14 +100,3 @@ export function createFetchSnapshots(options: FetchSnapshotOptions = {}): FetchS
 	};
 }
 
-/** Release hidden pages and never advertise an ID already evicted by this batch. */
-export function finalizeFetchSnapshots(all: readonly FetchedContent[], visible: readonly FetchedContent[], snapshots?: FetchSnapshots): readonly FetchedContent[] {
-	if (snapshots === undefined) return visible;
-	const shown = new Set(visible.map(page => page.snapshotId));
-	for (const page of all) if (page.snapshotId !== undefined && !shown.has(page.snapshotId)) snapshots.discard(page.snapshotId);
-	return visible.map(page => {
-		if (page.snapshotId === undefined || snapshots.has(page.snapshotId)) return page;
-		const { snapshotId, ...content } = page;
-		return content;
-	});
-}

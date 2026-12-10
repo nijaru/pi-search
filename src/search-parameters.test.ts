@@ -12,36 +12,35 @@ const result = (request: SearchRequest) => ({
 	answer: { text: "Generated answer", contentTrust: "untrusted" as const, provider: "openai" as const, citations: [{ url: "https://example.com/" }] },
 });
 
-test("ordinary search schema exposes task controls and keeps backend controls under advanced", () => {
-	expect(Object.keys(WebSearchParameters.properties)).toEqual(["query", "maxResults", "domains", "dateRange", "userLocation", "fetch", "advanced"]);
+test("search schema exposes only task-level controls", () => {
+	expect(Object.keys(WebSearchParameters.properties)).toEqual(["query", "maxResults", "domains", "dateRange", "mode", "x"]);
 	expect(Check(WebSearchParameters, { query: "q" })).toBe(true);
-	expect(Check(WebSearchParameters, { query: "q", advanced: { provider: "openai", executionModel: "search-model" }, fetch: { maxResults: 2, maxLength: 1000 } })).toBe(true);
-	for (const legacy of [{ provider: "openai" }, { executionModel: "model" }, { includeContent: true }, { contentResults: 2 }, { answerMode: "auto" }]) {
+	expect(Check(WebSearchParameters, { query: "q", mode: "fresh", x: {} })).toBe(true);
+	for (const legacy of [{ provider: "openai" }, { executionModel: "model" }, { fetch: {} }, { advanced: { provider: "exa" } }, { answerMode: "auto" }, { x: { provider: "xai" } }]) {
 		expect(Check(WebSearchParameters, { query: "q", ...legacy })).toBe(false);
 	}
-	expect(Check(WebSearchParameters, { query: "q", advanced: { unsupported: true } })).toBe(false);
 });
 
-test("grouped arguments forward specialized controls without changing their meaning", async () => {
+test("forwards task controls and preserves explicit empty X scope", async () => {
 	let received: SearchRequest | undefined;
 	const tool = createWebSearchTool(evidenceProvider(async request => { received = request; return result(request); }));
-	await tool.execute("call", {
-		query: "q", maxResults: 3, domains: { include: ["example.com"] }, userLocation: { type: "approximate", country: "US" },
-		advanced: { provider: "openai", executionModel: "search-model", mode: "keyword", answerMode: "auto", searchContextSize: "low", externalWebAccess: false, returnTokenBudget: "unlimited", searchContentTypes: ["image"], imageSettings: { caption: true } },
-	}, undefined, undefined, {} as never);
-	expect(received).toMatchObject({ query: "q", maxResults: 3, domains: { include: ["example.com"] }, userLocation: { type: "approximate", country: "US" }, providerHint: "openai", executionModel: "search-model", mode: "keyword", answerMode: "auto", searchContextSize: "low", externalWebAccess: false, returnTokenBudget: "unlimited", searchContentTypes: ["image"], imageSettings: { caption: true } });
+	await tool.execute("call", { query: "q", mode: "keyword", x: { includeHandles: ["example"], understandImages: true }, dateRange: { from: "2026-01-01" } }, undefined, undefined, {} as never);
+	expect(received).toMatchObject({ query: "q", maxResults: 8, mode: "keyword", scope: "x", social: { includeHandles: ["example"], understandImages: true }, dateRange: { from: "2026-01-01" }, answerMode: "evidence" });
+	await tool.execute("call", { query: "q", x: {} }, undefined, undefined, {} as never);
+	expect(received).toMatchObject({ scope: "x", social: {} });
 });
 
-test("normal search drops backend answers by default, and labels an explicitly requested summary", async () => {
+test("search suppresses provider answers and defaults to eight results", async () => {
 	const modes: (string | undefined)[] = [];
-	const tool = createWebSearchTool(evidenceProvider(async request => { modes.push(request.answerMode); return result(request); }));
+	const tool = createWebSearchTool(evidenceProvider(async request => {
+		modes.push(request.answerMode);
+		return { ...result(request), results: Array.from({ length: 20 }, (_, index) => ({ url: `https://example.com/${index}`, provider: "openai", searchQuery: request.query })) };
+	}));
 	const ordinary = await tool.execute("call", { query: "q" }, undefined, undefined, {} as never);
 	expect(ordinary.details?.answer).toBeUndefined();
+	expect(ordinary.details?.results).toHaveLength(8);
 	expect(ordinary.content[0]).not.toMatchObject({ text: expect.stringContaining("Generated answer") });
-	const explicit = await tool.execute("call", { query: "q", advanced: { answerMode: "auto" } }, undefined, undefined, {} as never);
-	expect(explicit.details?.answer?.text).toBe("Generated answer");
-	expect(explicit.content[0]).toMatchObject({ text: expect.stringContaining("Provider summary (untrusted; verify claims against sources)") });
-	expect(modes).toEqual(["evidence", "auto"]);
+	expect(modes).toEqual(["evidence"]);
 });
 
 test("search output preserves and labels all excerpt provenance kinds", async () => {
@@ -54,21 +53,11 @@ test("search output preserves and labels all excerpt provenance kinds", async ()
 	for (const label of ["Provider excerpt (not page-verified)", "Provider summary:", "Provider text (origin unspecified)"]) expect(content.text).toContain(label);
 });
 
-test("source-fetch controls validate before search dispatch and never leak into backend requests", async () => {
+test("unknown and removed controls fail before search dispatch", async () => {
 	let dispatches = 0;
-	const provider = evidenceProvider(async request => {
-		dispatches++;
-		expect(request).not.toHaveProperty("fetch");
-		expect(request).not.toHaveProperty("includeContent");
-		return result(request);
-	});
-	const tool = createWebSearchTool(provider, { fetcher: async () => ({ url: "https://example.com/", content: "Page text", contentTrust: "untrusted", outputFormat: "markdown", extraction: "markdown", status: 200, redirectCount: 0, bytesRead: 9, fetchedAt: "2026-01-01T00:00:00Z", offset: 0, truncated: false, warnings: [] }) });
-	for (const fetch of [false, [], { maxResults: 21 }, { maxResults: 0 }, { maxLength: 32001 }, { maxLength: 0 }]) {
-		await expect(tool.execute("call", { query: "q", fetch } as never, undefined, undefined, {} as never)).rejects.toMatchObject({ code: "WEB_SEARCH_INVALID_REQUEST" });
+	const tool = createWebSearchTool(evidenceProvider(async request => { dispatches++; return result(request); }));
+	for (const extra of [{ fetch: {} }, { advanced: { provider: "exa" } }, { x: { bad: true } }, { domains: { unknown: true } }, { dateRange: { bogus: true } }]) {
+		await expect(tool.execute("call", { query: "q", ...extra } as never, undefined, undefined, {} as never)).rejects.toMatchObject({ code: "WEB_SEARCH_INVALID_REQUEST" });
 	}
 	expect(dispatches).toBe(0);
-	const response = await tool.execute("call", { query: "q", fetch: { maxResults: 5, maxLength: 20000 } }, undefined, undefined, {} as never);
-	expect(dispatches).toBe(1);
-	expect(response.details?.sourceContents?.[0]?.content).toBe("Page text");
 });
-
