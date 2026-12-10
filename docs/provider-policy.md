@@ -40,7 +40,7 @@ The preferred backend is never repeated in its own fallback list.
 Only proven safe pre-dispatch failures or explicit auth/rate-limit rejections
 may advance to the next provider. A response carrying reported usage, ambiguous
 network/timeout failure, cancellation, malformed response, or post-dispatch
-failure is final for that query. Firecrawl keyless 402 is a documented quota/sign-in refusal and can also advance; keyless refusals trigger an instance-local cooldown (Retry-After when present, otherwise 60 seconds). The first success ends the sequence; no fan-out
+failure is final for that query, except retryable keyless Firecrawl network/5xx failures may advance to an already admitted alternative within the same deadline. Firecrawl keyless 402 is a documented quota/sign-in refusal and can also advance; keyless refusals trigger an instance-local cooldown (Retry-After when present, otherwise 60 seconds). The first success ends the sequence; no fan-out
 or same-provider retry is added. Every executed attempt is visible.
 
 ## Shipped backends

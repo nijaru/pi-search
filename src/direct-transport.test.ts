@@ -12,11 +12,13 @@ async function listen(server: http.Server): Promise<number> {
 describe("pinned direct transport", () => {
 	it("pins the request and prefers Markdown or bounded text responses", async () => {
 		let accept = "";
+		let connections = 0;
 		const server = http.createServer((request, response) => {
 			accept = request.headers.accept ?? "";
 			response.writeHead(200, { "content-type": "text/plain" });
 			response.end("transport ok");
 		});
+		server.on("connection", () => { connections++; });
 		const port = await listen(server);
 		try {
 			const result = await directTransport(
@@ -32,6 +34,9 @@ describe("pinned direct transport", () => {
 			expect(result.status).toBe(200);
 			expect(accept).toContain("text/markdown");
 			expect(new TextDecoder().decode(Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))))).toBe("transport ok");
+			const second = await directTransport({ url: new URL(`http://example.test:${port}/path`), address: "127.0.0.1", family: 4 }, { signal: new AbortController().signal });
+			if (second.body) for await (const _ of second.body) { /* drain */ }
+			expect(connections).toBe(2);
 		} finally {
 			await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
 		}

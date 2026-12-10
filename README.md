@@ -70,7 +70,7 @@ Before dispatch, the extension skips backends that lack required capabilities,
 authentication, or spending admission. After a known-safe rejection it advances
 sequentially through an ordered list and stops at the first success. There is
 no fan-out. Timeouts, network failures, malformed responses, cancellation, and
-failures carrying reported usage do not trigger another provider.
+failures carrying reported usage do not trigger another provider. Retryable network/5xx failures from always-keyless Firecrawl alone can advance to an already admitted alternative within the original deadline.
 
 The default alternatives start with [Firecrawl Keyless](https://github.com/firecrawl/firecrawl), then dedicated retrieval: Exa, DeepSeek, Brave,
 Parallel; then Codex, OpenAI, Gemini, xAI, Anthropic, Meta. Cloudflare is explicit-only. Social

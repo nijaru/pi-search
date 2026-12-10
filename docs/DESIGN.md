@@ -27,8 +27,9 @@ Routing admission and provider capability decisions live in
 
 | Owner | Responsibility |
 | --- | --- |
-| `src/index.ts` | Pi registration, configured adapter registry, lazy credentials, resource shutdown |
-| `src/settings.ts` | Installation backend/model/fallback preferences and optional batch enablement |
+| `src/index.ts` | Pi registration and resource shutdown |
+| `src/provider-registry.ts` | Configured adapter registry, lazy credentials and quotas |
+| `src/config.ts`, `src/settings.ts` | User configuration, environment overrides and routing preferences |
 | `src/router.ts` | Active-provider preference, ordered eligible search plan, spending admission, execution-context binding |
 | `src/search.ts` | Request validation and one sequential plan executor with shared deadline/cancellation and safe fallback |
 | Provider adapters | Protocol mapping, auth resolution, transport, provider-specific source/usage interpretation |
@@ -74,7 +75,9 @@ at startup; a call checks available registry metadata before execution.
 - One sequential executor advances only after proven-safe failures, with one
   deadline shared across all attempts. The first success ends execution.
   Ambiguous network/timeout, cancellation, malformed, post-dispatch, or billed
-  failures cannot advance, even if mislabeled safe. No fan-out or same-provider
+  failures cannot advance, even if mislabeled safe. The exception is explicitly
+  keyless Firecrawl network errors and retryable HTTP 5xx, which may advance
+  only within the same deadline to an already admitted alternative. No fan-out or same-provider
   retries are added.
 - OpenAI streaming requires a terminal completed event, supports LF/CRLF SSE,
   and bounds response bytes. Completion-only or partial responses do not count
@@ -119,7 +122,7 @@ uses the same snapshot and paging implementation.
 
 ## Fetch resource lifecycle
 
-General fetching uses direct HTTP with DNS-pinned transport, SSRF/redirect
+General fetching uses direct HTTP with DNS-pinned transport (no shared hostname-based connection pool), SSRF/redirect
 validation, streamed byte limits, one deadline, and cancellation. HTML
 extraction is local. Document conversion runs in a disposable cancellable
 subprocess; PDF page limits use `pdftotext`, and YouTube reads captions through

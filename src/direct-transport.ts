@@ -30,6 +30,9 @@ function requestDirect(target: ValidatedRemoteUrl, init: DirectTransportInit): P
 		hostname,
 		port,
 		method: "GET",
+		// The global agent pools by hostname, not by our validated address.
+		// Never reuse a socket selected by a previous resolution.
+		agent: false,
 		path,
 		headers: {
 			accept: "text/markdown, text/html;q=0.9, text/plain;q=0.8, application/json;q=0.7, application/xml;q=0.6, */*;q=0.1",

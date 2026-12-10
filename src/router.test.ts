@@ -172,6 +172,9 @@ describe("search backend policy", () => {
 	});
 	it("honors Brave admission and observed quota for explicit and automatic routing", () => {
 		expect(() => createSearchRouter({ providers: [brave] })({ query: "q" }, context())).toThrow(/admission/);
+		expect(createSearchRouter({ providers: [brave] })({ query: "q", providerHint: "brave" }, context()).providers[0].id).toBe("brave");
+		expect(createSearchRouter({ providers: [brave], primary: "brave" })({ query: "q" }, context()).providers[0].id).toBe("brave");
+		expect(createSearchRouter({ providers: [brave], fallbacks: ["brave"] })({ query: "q" }, context()).providers[0].id).toBe("brave");
 		const capacity = { canAttempt: () => false, observe: () => {}, snapshot: () => ({ windows: [{ remaining: 0 }] }) };
 		const options = { providers: [brave, exa], braveFreeCapacityConfigured: true, braveCapacity: capacity };
 		expect(() => createSearchRouter(options)({ query: "q", providerHint: "brave" }, context())).toThrow(/quota window/);

@@ -67,13 +67,13 @@ export function createSearchRouter(options: SearchRouterOptions): SearchProvider
 	if (options.primary !== undefined && !providers.has(options.primary)) throw new Error(`Search provider ${options.primary} is not configured or enabled`);
 	if (options.executionModel !== undefined && (options.primary === undefined || !isNativeBackend(options.primary))) throw new Error("PI_SEARCH_MODEL requires an explicit model-mediated PI_SEARCH_PROVIDER");
 	const policy = options.billingPolicy ?? "free-only";
-	const braveAllowed = () => (policy === "allow-configured-metered" || options.braveFreeCapacityConfigured === true) && options.braveCapacity?.canAttempt() !== false;
+	const braveAllowed = (explicit: boolean) => (explicit || policy !== "free-only" || options.braveFreeCapacityConfigured === true) && options.braveCapacity?.canAttempt() !== false;
 
 	return (raw, context) => {
 		const request = validateSearchRequest(raw);
 		if (request.executionModel !== undefined && (request.providerHint === undefined || request.providerHint === "native")) unavailable("executionModel requires an explicit model-mediated provider hint");
 
-		const eligibilityError = (id: SearchProviderHintId, modelId?: string, call: SearchRequest = request): ReturnType<typeof createProviderError> | undefined => {
+		const eligibilityError = (id: SearchProviderHintId, modelId?: string, call: SearchRequest = request, explicit = false): ReturnType<typeof createProviderError> | undefined => {
 			const fail = (message: string) => createProviderError({ provider: id, kind: "unavailable", fallbackSafe: true, message, retryable: false });
 			const provider = providers.get(id);
 			if (provider === undefined) return fail(`Search provider ${id} is not configured or enabled`);
@@ -85,23 +85,23 @@ export function createSearchRouter(options: SearchRouterOptions): SearchProvider
 				return createProviderError({ provider: id, kind: error.kind, message: error.message, fallbackSafe: true, retryable: false });
 			}
 			if (!hasModel(id, context, modelId)) return fail(`No available ${id} search model${modelId === undefined ? "" : ` matching ${modelId}`}`);
-			if (id === "brave" && !braveAllowed()) {
+			if (id === "brave" && !braveAllowed(explicit)) {
 				const exhausted = options.braveCapacity?.canAttempt() === false;
 				return createProviderError({ provider: id, kind: exhausted ? "rateLimit" : "unavailable", fallbackSafe: true, retryable: exhausted,
 					message: exhausted ? "Brave quota window is exhausted" : "Brave free-mode admission is disabled", rateLimits: options.braveCapacity?.snapshot() });
 			}
 		};
 		const rejections: string[] = [];
-		const eligible = (id: SearchProviderHintId, modelId?: string): boolean => {
-			const error = eligibilityError(id, modelId);
+		const eligible = (id: SearchProviderHintId, modelId?: string, explicit = false): boolean => {
+			const error = eligibilityError(id, modelId, request, explicit);
 			if (error !== undefined && providers.has(id)) rejections.push(error.message);
 			return error === undefined;
 		};
-		const bind = (id: SearchProviderHintId, modelId?: string): Provider => ({
+		const bind = (id: SearchProviderHintId, modelId?: string, explicit = false): Provider => ({
 			...providers.get(id)!,
 			search: (call, signal, execution: ProviderContext) => {
 				// Quota and registry availability may change after planning.
-				const error = eligibilityError(id, modelId, call);
+				const error = eligibilityError(id, modelId, call, explicit);
 				if (error !== undefined) throw error;
 				const provider = providers.get(id)!;
 				return provider.search(modelId === undefined ? call : { ...call, executionModel: modelId }, signal,
@@ -109,9 +109,9 @@ export function createSearchRouter(options: SearchRouterOptions): SearchProvider
 			},
 		});
 		const strict = (id: SearchProviderHintId, modelId?: string): Provider => {
-			const error = eligibilityError(id, modelId);
+			const error = eligibilityError(id, modelId, request, true);
 			if (error !== undefined) throw error;
-			return bind(id, modelId);
+			return bind(id, modelId, true);
 		};
 
 		if (request.providerHint !== undefined) {
@@ -144,7 +144,8 @@ export function createSearchRouter(options: SearchRouterOptions): SearchProvider
 		for (const id of options.fallbacks ?? defaults) {
 			if (seen.has(id)) continue;
 			seen.add(id);
-			if (eligible(id)) candidates.push(bind(id));
+			const explicit = options.fallbacks !== undefined;
+			if (eligible(id, undefined, explicit)) candidates.push(bind(id, undefined, explicit));
 		}
 		const [first, ...rest] = candidates;
 		if (first === undefined) unavailable(`No eligible search provider; check authentication, requested constraints, and search spending policy${rejections.length === 0 ? "" : `: ${rejections.join("; ")}`}`);

@@ -396,7 +396,19 @@ export async function executeSearch(
 	});
 	try {
 		const response = await Promise.race([providerCall, timedOut, canceled]);
-		return cleanupSearchResponse(response, normalized, provider.id);
+		// A synchronous provider or normalization can overrun the deadline before
+		// the event loop runs the timer. Preserve known usage on that late failure.
+		const checkCompletion = () => {
+			try { searchTimeoutMs(provider.id, { ...options, deadline }); }
+			catch (error) {
+				const failure = toSearchToolError(error, provider.id);
+				throw new SearchToolError(failure.code, failure.message.slice(failure.code.length + 2), { ...failure, usage: response.usage });
+			}
+		};
+		checkCompletion();
+		const cleaned = cleanupSearchResponse(response, normalized, provider.id);
+		checkCompletion();
+		return cleaned;
 	} catch (error) {
 		throw toSearchToolError(error, provider.id);
 	} finally {
@@ -445,7 +457,13 @@ export async function executeSearchPlan(
 		} catch (error) {
 			const failure = toSearchToolError(error, candidate.id);
 			const detail = failure.message.slice(failure.code.length + 2);
-			if (!canUseSearchFallback(failure) || candidate === plan.providers.at(-1)) {
+			// Keyless Firecrawl cannot charge an account. A transient service/network
+			// failure may advance to an already-admitted alternative, while retaining
+			// the same total deadline. Do not relax ambiguous metered failure handling.
+			const keylessOutage = candidate.id === "firecrawl" && candidate.profile.auth === "none" && candidate.profile.costModel === "free" &&
+				failure.usage === undefined && failure.retryable === true &&
+				(failure.kind === "network" || (failure.kind === "http" && (failure.status ?? 0) >= 500));
+			if (options.signal?.aborted || Date.now() >= deadline || (!canUseSearchFallback(failure) && !keylessOutage) || candidate === plan.providers.at(-1)) {
 				throw failures.length === 0 ? failure : new SearchToolError(failure.code, `${detail}; earlier attempts: ${failures.join("; ")}`, failure);
 			}
 			failures.push(`${candidate.id}: ${detail}`);
