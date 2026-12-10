@@ -192,8 +192,9 @@ async function fetchLiveContent(
 			const remainingBytes = responseByteLimit - bytes.byteLength;
 			const remainingMs = deadline - performance.now();
 			const remoteTarget = new URL(finalUrl);
+			const originalTarget = new URL(normalized.url);
 			const permitted = options.firecrawlLocal === true ||
-				(remoteTarget.protocol === "https:" && !remoteTarget.search && !remoteTarget.hash && !remoteTarget.port);
+				([originalTarget, remoteTarget].every(target => target.protocol === "https:" && !target.search && !target.hash && !target.port));
 			if (!accessWall && permitted && remainingBytes > 0 && remainingMs > 0 &&
 				(!direct || needsHtmlExtraction(direct.content, direct.fellBackToRaw === true))) {
 				try {

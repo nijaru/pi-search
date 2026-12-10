@@ -40,7 +40,7 @@ The preferred backend is never repeated in its own fallback list.
 Only proven safe pre-dispatch failures or explicit auth/rate-limit rejections
 may advance to the next provider. A response carrying reported usage, ambiguous
 network/timeout failure, cancellation, malformed response, or post-dispatch
-failure is final for that query. The first success ends the sequence; no fan-out
+failure is final for that query. Firecrawl keyless 402 is a documented quota/sign-in refusal and can also advance; keyless refusals trigger an instance-local cooldown (Retry-After when present, otherwise 60 seconds). The first success ends the sequence; no fan-out
 or same-provider retry is added. Every executed attempt is visible.
 
 ## Shipped backends
@@ -50,7 +50,7 @@ or same-provider retry is added. Every executed attempt is visible.
 | Codex standalone `alpha/search` | Active ChatGPT/Codex; otherwise admitted native fallback | Pi model registry |
 | OpenAI Responses | Active API GPT; otherwise admitted native fallback | Pi model registry; separate API billing |
 | Gemini, xAI web/X, Anthropic, Meta | Matching active provider; otherwise admitted native fallback | Pi model registry |
-| Firecrawl Keyless | First ordinary-web alternative; no account billing, quota-limited | None; fixed hosted REST endpoint |
+| Firecrawl Keyless | First web alternative; no account billing, quota-limited; one direction of domain filtering | None; fixed hosted REST endpoint |
 | Exa, DeepSeek | Dedicated metered alternatives | `EXA_API_KEY`, `DEEPSEEK_API_KEY` |
 | Brave | Paced/quota-aware alternative; follows Firecrawl in prefer-free mode | `BRAVE_API_KEY` |
 | Parallel Search | Dedicated metered alternative after Brave | `PARALLEL_API_KEY` |

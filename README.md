@@ -81,8 +81,8 @@ Off-provider metered or unknown-cost alternatives require
 `PI_SEARCH_ALLOW_METERED=1` or `PI_SEARCH_PREFER_FREE=1`. Without either,
 only keyless Firecrawl and conservatively admitted Brave are automatic off-provider alternatives.
 Prefer-free puts Brave immediately after Firecrawl, never ahead of the active native path.
-Firecrawl receives the query (not fetched page contents or credentials) at its hosted API.
-It is accountless and quota-limited, not a local search index. Use an explicit fallback list without `firecrawl` to opt out. Hard domain/date/social and other unsupported controls skip Firecrawl. Subscription quota and billing are unknown, not reported as free;
+Firecrawl receives the query and optional domain filters (not fetched page contents or credentials) at its hosted API.
+It is accountless and quota-limited, not a local search index. Use an explicit fallback list without `firecrawl` to opt out. Firecrawl supports either included or excluded domains (not both); hard dates, social and other unsupported controls skip it. Keyless quota refusals advance to the next admitted backend and temporarily cool down Firecrawl for the extension instance. Subscription quota and billing are unknown, not reported as free;
 Brave's pacing is not a guarantee against account overage.
 
 Usually leave `PI_SEARCH_PROVIDER` unset or `auto`. Optional preferences:

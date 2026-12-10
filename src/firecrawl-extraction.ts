@@ -109,6 +109,7 @@ export async function extractWithFirecrawl(
 	if (root?.success !== true || data?.blocked === true || metadata?.blocked === true ||
 		(local && (data?.source === "firecrawl-cloud" || metadata?.source === "firecrawl-cloud")) ||
 		typeof content !== "string" || needsHtmlExtraction(content, false) || isAccessWall(content) ||
+		(typeof metadata?.title === "string" && isAccessWall(metadata.title)) ||
 		typeof status !== "number" || !Number.isInteger(status) || status < 200 || status >= 300 ||
 		typeof finalUrl !== "string") throw failed("Firecrawl returned no usable, attributable public page");
 	const final = await validateRemoteUrl(finalUrl, { lookup: options.lookup, signal });

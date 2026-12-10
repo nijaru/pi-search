@@ -41,7 +41,7 @@ supported IDs are `openai`, `openai-codex`, `gemini`, `xai`, `xai-x`,
 | `exa` | `PI_SEARCH_LIVE_EXA_API_KEY` |
 | `deepseek` | `PI_SEARCH_LIVE_DEEPSEEK_API_KEY` |
 | `parallel` | `PI_SEARCH_LIVE_PARALLEL_API_KEY` |
-| `firecrawl` | None; explicit live/quota opt-in still required |
+| `firecrawl` | None; `PI_SEARCH_LIVE=1` still required for a real call |
 | `cloudflare` | `PI_SEARCH_LIVE_CLOUDFLARE_API_TOKEN`, `PI_SEARCH_LIVE_CLOUDFLARE_ACCOUNT_ID`, `PI_SEARCH_LIVE_CLOUDFLARE_PROVIDER` |
 
 Codex smoke calls use the ChatGPT backend's standalone `alpha/search`
@@ -55,9 +55,7 @@ Optional settings are `PI_SEARCH_LIVE_CLOUDFLARE_GATEWAY_ID` and
 be charged. Resolve Ceramic's transcript-retention restrictions before selecting
 it; see the [README](../README.md#cloudflare-web-search).
 
-Use a dedicated smoke key or token. The acknowledgement flag is required
-because these calls may consume quota or incur charges, including native
-model-mediated search.
+Use a dedicated smoke key or token. The metered acknowledgement flag is required for every provider except always-keyless Firecrawl, because those calls may consume quota or incur charges. `PI_SEARCH_LIVE=1` is required for every live call.
 
 ## Dry run
 
@@ -68,6 +66,8 @@ PI_SEARCH_LIVE=1 PI_SEARCH_LIVE_PROVIDER=brave bun run live:smoke --dry-run
 ```
 
 The dry run prints booleans only; it never prints credential values.
+
+For the keyless contract, run `PI_SEARCH_LIVE=1 bun run live:smoke --provider=firecrawl`. This makes one keyless request with an IANA domain restriction; no account key or metered opt-in is needed.
 
 ## Checks performed
 

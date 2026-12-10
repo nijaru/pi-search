@@ -33,7 +33,7 @@ works.
 
 ## Keyless search and extraction follow-up
 
-- Validate Firecrawl keyless REST search against the live service, including success, quota rejection and malformed responses. It sends only the search query to the hosted provider; it does not read any account credential.
+- Live-smoke Firecrawl keyless REST search with the documented single-direction domain filter. The offline adapter covers the contract and safe quota rejection; live quota behavior should be observed naturally, not induced by exhausting quota. It sends the query and selected domain filter to the hosted provider, never an account credential.
 - Live-smoke the optional Firecrawl Local and Cloud HTML extraction paths. Verify public-only browser isolation, cloud forwarding disabled for Local, real response metadata, cancellation and process cleanup. Neither fallback is enabled by default.
 
 ## Selective additions

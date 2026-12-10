@@ -163,7 +163,7 @@ function assertEvidence(response: SearchResponse, provider: SmokeProvider): void
 		if (result.url.length > 8_192 || result.searchQuery !== LIVE_QUERY || result.domain !== url.hostname.toLowerCase().replace(/\.$/, "")) {
 			throw new Error("provider returned unbounded or inconsistent normalized evidence");
 		}
-		if (["openai", "openai-codex", "xai", "brave", "exa", "deepseek"].includes(provider) && !domainMatches(url.hostname, LIVE_DOMAIN)) {
+		if (["openai", "openai-codex", "xai", "brave", "firecrawl", "exa", "deepseek"].includes(provider) && !domainMatches(url.hostname, LIVE_DOMAIN)) {
 			throw new Error(`${provider} returned a result outside the requested ${LIVE_DOMAIN} domain`);
 		}
 	}
@@ -178,7 +178,7 @@ function printDryRun(provider: SmokeProvider): void {
 					: provider === "meta" ? ["PI_SEARCH_LIVE_META_API_KEY", "PI_SEARCH_LIVE_META_MODEL"]
 					: provider === "x" ? ["PI_SEARCH_LIVE_X_API_BEARER_TOKEN"]
 					: provider === "cloudflare" ? ["PI_SEARCH_LIVE_CLOUDFLARE_API_TOKEN", "PI_SEARCH_LIVE_CLOUDFLARE_ACCOUNT_ID", "PI_SEARCH_LIVE_CLOUDFLARE_PROVIDER"]
-						: [`PI_SEARCH_LIVE_${provider.toUpperCase()}_API_KEY`];
+						: provider === "firecrawl" ? [] : [`PI_SEARCH_LIVE_${provider.toUpperCase()}_API_KEY`];
 	console.log(JSON.stringify({
 		provider,
 		liveOptIn: env("PI_SEARCH_LIVE") === "1",
@@ -186,7 +186,7 @@ function printDryRun(provider: SmokeProvider): void {
 		required: Object.fromEntries(requiredEnv.map((name) => [name, env(name) !== undefined])),
 		query: LIVE_QUERY,
 		maxResults: LIVE_MAX_RESULTS,
-		domainFilter: ["openai", "openai-codex", "xai", "brave", "exa", "deepseek"].includes(provider),
+		domainFilter: ["openai", "openai-codex", "xai", "brave", "firecrawl", "exa", "deepseek"].includes(provider),
 	}, null, 2));
 }
 
@@ -197,12 +197,12 @@ async function main(): Promise<void> {
 		printDryRun(providerId);
 		return;
 	}
-	if (env("PI_SEARCH_LIVE_ALLOW_METERED") !== "1") throw new Error("Live smoke requires PI_SEARCH_LIVE_ALLOW_METERED=1 because providers may bill per request");
+	if (providerId !== "firecrawl" && env("PI_SEARCH_LIVE_ALLOW_METERED") !== "1") throw new Error("Live smoke requires PI_SEARCH_LIVE_ALLOW_METERED=1 because providers may bill per request");
 	const selected = providerFor(providerId);
 	const request: SearchRequest = {
 		query: LIVE_QUERY,
 		maxResults: LIVE_MAX_RESULTS,
-		...( ["openai", "openai-codex", "xai", "brave", "exa", "deepseek"].includes(providerId) ? { domains: { include: [LIVE_DOMAIN] } } : {}),
+		...( ["openai", "openai-codex", "xai", "brave", "firecrawl", "exa", "deepseek"].includes(providerId) ? { domains: { include: [LIVE_DOMAIN] } } : {}),
 	};
 	const response = await executeSearch(selected.provider, request, { timeoutMs: LIVE_TIMEOUT_MS, context: selected.context });
 	assertEvidence(response, providerId);
