@@ -24,7 +24,8 @@ before credentials or network work. Incompatible/unconfigured providers are
 skipped; an explicitly pinned primary must support the request.
 
 Off-provider automatic metered or unknown-cost backends require
-`PI_SEARCH_ALLOW_METERED=1` or `PI_SEARCH_PREFER_FREE=1`. Without either, only
+`PI_SEARCH_ALLOW_METERED=1` or a user-named primary/allowlist. Prefer-free only
+changes ordering after metered opt-in. Without admission, only
 Firecrawl keyless participates off-provider. Brave requires user admission even when paced.
 Firecrawl is the first alternative; prefer-free puts explicitly admitted metered Brave immediately after it, not before active native search. The active provider is deliberate authentication selection; an unrelated
 cached key/login is not spending permission. Subscription usage is not assumed

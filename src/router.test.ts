@@ -139,7 +139,8 @@ describe("search backend policy", () => {
 	it("does not silently change web search into X search", () => {
 		const route = createSearchRouter({ providers: [xai, xaiX], primary: "xai" });
 		expect(() => route({ query: "q", dateRange: { from: "2026-01-01" } }, context())).toThrow(/date range/);
-		expect(() => route({ query: "q", social: { includeHandles: ["one"] } }, context())).toThrow(/social\/X/);
+		expect(route({ query: "q", scope: "x" }, context()).providers[0].id).toBe("xai-x");
+		expect(route({ query: "q" }, context()).providers[0].id).toBe("xai");
 		expect(route({ query: "q", providerHint: "xai-x", social: { includeHandles: ["one"] } }, context(xaiModel)).providers[0].id).toBe("xai-x");
 	});
 	it("enforces combined domain, handle, and media capabilities", () => {

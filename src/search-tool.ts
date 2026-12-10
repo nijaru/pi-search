@@ -27,6 +27,7 @@ import {
 } from "./search";
 import { MAX_SEARCH_DOMAIN_LENGTH } from "./search-cleanup";
 
+const DEFAULT_TOOL_MAX_RESULTS = 8;
 const SearchModeSchema = Type.Enum(["auto", "keyword", "fresh"] as const, { type: "string", description: "Optional ranking hint, not a hard date filter" });
 export const SearchDomainsSchema = Type.Object(
 	{
@@ -54,7 +55,7 @@ const SocialSearchSchema = Type.Object(
 
 export const WebSearchParameters = Type.Object({
 	query: Type.String({ minLength: 1, maxLength: MAX_QUERY_LENGTH, description: "Focused natural-language or keyword query" }),
-	maxResults: Type.Optional(Type.Integer({ minimum: 1, maximum: MAX_RESULTS, default: 8, description: "Maximum number of sources (default 8)" })),
+	maxResults: Type.Optional(Type.Integer({ minimum: 1, maximum: MAX_RESULTS, default: DEFAULT_TOOL_MAX_RESULTS, description: `Maximum number of sources (default ${DEFAULT_TOOL_MAX_RESULTS})` })),
 	domains: Type.Optional(SearchDomainsSchema),
 	dateRange: Type.Optional(SearchDateRangeSchema),
 	mode: Type.Optional(SearchModeSchema),
@@ -373,7 +374,7 @@ function requestFromParams(params: WebSearchParams): SearchRequest {
 	}
 	return {
 		query: params.query,
-		maxResults: params.maxResults ?? 8,
+		maxResults: params.maxResults ?? DEFAULT_TOOL_MAX_RESULTS,
 		domains: params.domains,
 		dateRange: params.dateRange,
 		mode: params.mode,

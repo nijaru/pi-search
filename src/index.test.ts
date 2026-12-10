@@ -409,6 +409,8 @@ describe("extension registration", () => {
 	});
 
 	it("searches through Firecrawl without using cached paid credentials or forwarding authorization", async () => {
+		process.env.PI_SEARCH_ALLOW_METERED = "0";
+		process.env.PI_SEARCH_PREFER_FREE = "1";
 		process.env.BRAVE_API_KEY = "test-key";
 		process.env.EXA_API_KEY = "test-key";
 		globalThis.fetch = (async (url: unknown, init?: RequestInit) => {

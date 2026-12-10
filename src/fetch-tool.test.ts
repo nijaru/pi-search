@@ -158,11 +158,13 @@ describe("web_fetch tool", () => {
 				expect(new TextEncoder().encode(rendered.text).byteLength).toBeLessThanOrEqual(48_000);
 				const delivered = rendered.text.split("\n\n").slice(2).join("\n\n");
 				expect(Number(rendered.text.match(/^Characters: (\d+)$/m)?.[1])).toBe(delivered.length);
+				expect(result.details!.content).toBe(delivered);
 				expect(new TextDecoder().decode(new TextEncoder().encode(delivered))).toBe(delivered);
 				collected += delivered;
 				const next = rendered.text.match(/^Next offset: (\d+)$/m);
 				if (!next) break;
 				expect(Number(next[1])).toBe(offset + delivered.length);
+				expect(result.details!.nextOffset).toBe(Number(next[1]));
 				expect(Number(next[1])).toBeGreaterThan(offset);
 				offset = Number(next[1]);
 			}

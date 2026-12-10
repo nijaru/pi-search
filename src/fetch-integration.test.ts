@@ -25,8 +25,8 @@ test("search returns sources; fetch reads only the selected page and follows its
 	const output = first.content[0];
 	if (output.type !== "text") throw new Error("Expected text");
 	const next = JSON.parse(output.text.match(/^Continue with web_fetch: (.+)$/m)![1]!);
-	expect(next).toMatchObject({ url, snapshotId: first.details!.snapshotId, offset: 100 });
-	const second = await fetch.execute("page", { ...next, maxLength: 100 }, undefined, undefined, {} as never);
+	expect(next).toMatchObject({ url, snapshotId: first.details!.snapshotId, offset: 100, maxLength: 100 });
+	const second = await fetch.execute("page", next, undefined, undefined, {} as never);
 	expect(second.details!.content).toBe(sourceText(url).slice(100, 200));
 	expect(reads).toBe(1);
 	snapshots.close();

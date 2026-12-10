@@ -133,11 +133,11 @@ export function createSearchRouter(options: SearchRouterOptions): SearchProvider
 			return { providers: [strict(id, request.providerHint === "native" ? context.model!.id : request.executionModel)] };
 		}
 
-		const preferred = options.primary ?? active;
+		const preferred = options.primary === "xai" && request.social !== undefined ? "xai-x" : options.primary ?? active;
 		const modelId = options.primary !== undefined ? options.executionModel
 			: active === "openai" && !supportsOpenAISearchModel(context.model!) ? undefined : context.model?.id;
 		const candidates: Provider[] = [];
-		if (options.primary !== undefined) candidates.push(strict(options.primary, modelId));
+		if (options.primary !== undefined) candidates.push(strict(preferred!, modelId));
 		else if (preferred !== undefined && eligible(preferred, modelId)) candidates.push(bind(preferred, modelId));
 
 		const seen = new Set(candidates.map(provider => provider.id));

@@ -78,9 +78,9 @@ requests also admit official X search and use xAI X rather than web search.
 Only configured, compatible backends participate. Dedicated answer-synthesis adapters are removed; Pi owns synthesis.
 
 Off-provider metered or unknown-cost alternatives require
-`PI_SEARCH_ALLOW_METERED=1` or `PI_SEARCH_PREFER_FREE=1`. Without either,
+`PI_SEARCH_ALLOW_METERED=1` or a user-named primary/allowlist. Without admission,
 only keyless Firecrawl is an automatic off-provider alternative.
-Prefer-free puts Brave immediately after Firecrawl, never ahead of the active native path.
+With metered opt-in, prefer-free puts Brave immediately after Firecrawl, never ahead of the active native path. Prefer-free alone does not admit metered providers.
 Firecrawl receives the query and optional domain filters (not fetched page contents or credentials) at its hosted API.
 It is accountless and quota-limited, not a local search index. Use an explicit fallback list without `firecrawl` to opt out. Firecrawl supports either included or excluded domains (not both); hard dates, social and other unsupported controls skip it. Keyless quota refusals advance to the next admitted backend and temporarily cool down Firecrawl for the extension instance. Subscription quota and billing are unknown, not reported as free;
 Brave's pacing is not a guarantee against account overage.
@@ -116,7 +116,8 @@ Most calls need only a query. Use `mode: "fresh"` for a recency preference,
 
 Use `"x": {}` for an unrestricted X search; it is not a general web query.
 X search requires a compatible active or user-admitted backend. An explicit
-primary must satisfy the request. Unsupported hard constraints are not silently
+primary must satisfy the request; an xAI primary uses the same account for web
+and X search. Unsupported hard constraints are not silently
 dropped. If publication dates cannot be verified locally, the results carry a
 warning. The agent should refine queries or fetch selected URLs, not switch
 providers to evade policy.
@@ -232,7 +233,7 @@ export DEEPSEEK_API_KEY=...            # $0.75 per 1K successful requests
 # Admit metered/unknown-cost off-provider alternatives in automatic routing:
 # export PI_SEARCH_ALLOW_METERED=1
 # Prefer paced Brave before other admitted metered alternatives (after active native search and Firecrawl).
-# This admits metered alternatives:
+# Set only alongside PI_SEARCH_ALLOW_METERED=1; this changes ordering, not admission.
 # export PI_SEARCH_PREFER_FREE=1
 
 # Optional last-resort keyword/fresh search
@@ -367,7 +368,7 @@ Reads do not extend expiry. Oversized extractions are not retained. Reload,
 shutdown, or session replacement clears the store. Snapshot paging cannot
 extend the fetcher's extraction/paging cap. When a snapshot has another page,
 model-visible output includes the exact continuation call with the original URL,
-ID and next offset. X disconnect/direct-only changes stop future
+ID, next offset and any explicit page length. X disconnect/direct-only changes stop future
 browser reads, not access to content already retained in this local instance;
 reload or shutdown clears that evidence along with all other snapshots.
 
@@ -443,8 +444,7 @@ have X tabs open, close the other profiles' X tabs before reading.
 
 - `/search-x status` reports the mode and authorization state.
 - `/search-x public` prefers FxTwitter without using the browser.
-- `/search-x direct` persistently disables both extra paths, including for search
-  enrichment. Tool arguments cannot override this user policy.
+- `/search-x direct` persistently disables both extra paths. Tool arguments cannot override this user policy.
 - `/search-x auto` restores browser-first, otherwise-public routing.
 - `/search-x disconnect` revokes extension access while preserving the selected
   mode. Your browser, X login, and remote-debugging setting remain unchanged.
