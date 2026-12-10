@@ -151,7 +151,7 @@ install the upstream `firecrawl-local` binary and add:
 ```
 
 On macOS/Linux, the extension owns the subprocess, uses `--public-only` and
-`FIRECRAWL_CLOUD=off`, and bounds its output and lifetime. Firecrawl Local
+`FIRECRAWL_CLOUD=off`, isolates per-call files and saved-login lookup, and bounds its output and lifetime. Firecrawl Local
 controls its own network and browser isolation; it does not use pi-search's
 DNS-pinned transport. No existing browser session is shared. If you instead
 choose `{"fetch":{"allowRemoteExtraction":true}}`, eligible HTTPS page URLs

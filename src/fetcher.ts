@@ -201,7 +201,7 @@ async function fetchLiveContent(
 					const alternative = await extractWithFirecrawl(finalUrl, options, remainingBytes, remainingMs, controller.signal);
 					return completed(finishContent({ content: alternative.content, outputFormat: "markdown", extraction: alternative.extraction, title: alternative.title }, normalized, {
 						url: alternative.url, status: alternative.status, redirectCount, bytesRead: bytes.byteLength + alternative.bytesRead,
-					}, options.now, [{ code: "partial", message: "Direct extraction was incomplete. Alternate extraction reports its own final URL; byte and redirect counts exclude its internal page loads." }]));
+					}, options.now, [{ code: "partial", message: "Direct extraction was incomplete. Alternate extraction reports its own final URL; byte and redirect counts exclude its internal page loads." }, ...(alternative.partial ? [{ code: "partial" as const, message: "Firecrawl reported a partial extraction warning; content may be incomplete." }] : [])]));
 				} catch (error) {
 					const interrupted = interruption(error);
 					if (interrupted) throw interrupted;

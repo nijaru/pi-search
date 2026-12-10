@@ -444,8 +444,9 @@ export async function executeSearchPlan(
 	const attemptedProviders: ProviderId[] = [];
 	const failures: string[] = [];
 	for (const candidate of plan.providers) {
-		attemptedProviders.push(candidate.id);
 		try {
+			searchTimeoutMs(candidate.id, { ...options, deadline });
+			attemptedProviders.push(candidate.id);
 			const response = await attempt(candidate, normalized, { ...options, deadline });
 			return {
 				...response, attemptedProviders,
@@ -463,7 +464,7 @@ export async function executeSearchPlan(
 			const keylessOutage = candidate.id === "firecrawl" && candidate.profile.auth === "none" && candidate.profile.costModel === "free" &&
 				failure.usage === undefined && failure.retryable === true &&
 				(failure.kind === "network" || (failure.kind === "http" && (failure.status ?? 0) >= 500));
-			if (options.signal?.aborted || Date.now() >= deadline || (!canUseSearchFallback(failure) && !keylessOutage) || candidate === plan.providers.at(-1)) {
+			if ((!canUseSearchFallback(failure) && !keylessOutage) || candidate === plan.providers.at(-1)) {
 				throw failures.length === 0 ? failure : new SearchToolError(failure.code, `${detail}; earlier attempts: ${failures.join("; ")}`, failure);
 			}
 			failures.push(`${candidate.id}: ${detail}`);
