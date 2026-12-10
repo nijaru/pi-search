@@ -6,7 +6,7 @@ Pi's main model owns query planning, source evaluation, follow-up decisions,
 and answer synthesis. The extension retrieves evidence; it does not run a
 hidden planner or rewrite the main conversation's provider payload.
 
-Two ordinary Pi tools are registered by default:
+Exactly two ordinary Pi tools are registered:
 
 - `web_search`: bounded source results with explicit text provenance.
 - `web_fetch`: bounded extraction of a selected URL.
@@ -15,8 +15,8 @@ There are no other public tools. Pi owns multi-query orchestration.
 
 Every retrieved text is untrusted. Search results are not proof that the
 extension read a page, and a citation is not proof that the cited claim is true.
-Provider-generated answers are optional, cited, and labeled separately. The
-normal search tool explicitly requests evidence only. It does not promise to
+The search tool explicitly requests evidence only. Provider-generated answers
+are not exposed in new tool results; legacy transcripts can still be rendered. It does not promise to
 avoid backend-internal synthesis or token charges when a provider requires it.
 
 Usage, arguments, and migration examples live in [README](../README.md).
@@ -38,8 +38,9 @@ Routing admission and provider capability decisions live in
 | `src/fetcher.ts` and extractor modules | Direct retrieval, extraction, extraction bounds, output paging |
 | `src/fetch-snapshots.ts` | Immutable bounded session-instance extraction retention |
 
-One configured adapter registry supplies both dispatch and exposed provider
-hints. There is no separate provider-availability switchboard. Native adapter
+One configured adapter registry supplies dispatch. The agent sees a static,
+task-level schema independent of credentials. There is no provider availability
+switchboard or agent-controlled provider/model selection. Native adapter
 metadata may be registered without resolving credentials or enumerating models
 at startup; a call checks available registry metadata before execution.
 
@@ -51,9 +52,9 @@ at startup; a call checks available registry metadata before execution.
   excluded OpenAI model is not an explicit search-model pin; use an eligible
   same-provider model or approved alternative. A configured primary
   replaces that preference; a configured search model pins only that primary.
-- Each plan contains an ordered nonempty list of eligible adapters. Per-call
-  provider overrides, including `native` (active-only), contain exactly one.
-  There is no separate automatic flag or special single-fallback path.
+- Each plan contains an ordered nonempty list of eligible adapters. User configuration controls backend admission and model selection; agent
+  calls cannot override them. Internal explicit selections are strict and
+  subject to the same admission policy.
 - Model-mediated plan entries bind their execution model explicitly when
   following chat. Off-provider entries select within their own registry
   protocol; they never borrow the active descriptor or primary's model pin.
@@ -66,9 +67,9 @@ at startup; a call checks available registry metadata before execution.
   handle common constraints; optional pure `validateRequest` hooks reuse
   adapter-owned builders for finer limits such as Parallel date precision and
   DeepSeek composed-query length. Preflight never resolves credentials or
-  performs I/O. Explicit primaries/overrides fail on unsupported constraints.
+  performs I/O. Explicit primaries fail on unsupported constraints. Empty explicit X scope remains an X request.
 - Default automatic alternatives start with keyless Firecrawl, then other dedicated retrieval, then other native
-  adapters, subject to spending admission. An ordered explicit allowlist can
+  adapters, subject to spending admission. Only Firecrawl is automatic off-provider without metered opt-in or explicit allowlist. An ordered explicit allowlist can
   replace them. Unavailable/incompatible alternatives are skipped, so an unused
   fallback cannot block a healthy primary. Execution rechecks changing model
   availability and quota before each attempt.
@@ -136,8 +137,7 @@ wins over tool arguments. Browser controls are target-local, not the direct
 transport's DNS-pinned network sandbox. Full limits are in README.
 
 The fetcher extracts once, retains only the existing reachable extraction
-range, and slices output afterward. The extension instance owns a memory-only
-snapshot store shared by fetch and search enrichment.
+range, and slices output afterward. The extension instance owns a memory-only snapshot store for fetch alone.
 IDs bind immutable content to the canonical original requested URL and
 normalized extraction controls. Omitted paging controls inherit the retained
 values; explicit controls must match. Paging changes only offset and page
@@ -146,8 +146,7 @@ explicitly rather than silently refetching. Live offsets without an ID remain
 available and are labeled as such.
 
 Retention has count/byte limits and non-sliding TTL, with lazy expiration and
-no background timers. Oversized results are not retained. Search enrichment finalization
-releases unshown pages and removes IDs already evicted by its own fetches. Shutdown closes the
+no background timers. Oversized results are not retained. Search never fetches selected pages on the agent's behalf. Model-visible fetch output includes a usable continuation call for retained pages. Shutdown closes the
 store before draining other resources; late completions cannot repopulate it.
 Snapshots are not persisted or reconstructed after session replacement/reload.
 X access-mode changes govern new external reads, not retained local evidence.

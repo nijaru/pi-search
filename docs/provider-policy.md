@@ -14,9 +14,9 @@ Anthropic/Meta models use their matching adapters. A GPT-looking model name
 behind an unrelated proxy is not proof of either OpenAI or Codex authentication.
 
 `PI_SEARCH_PROVIDER` pins an installation primary instead. Its optional
-`PI_SEARCH_MODEL` pins that backend's registry model. Per-call
-`advanced.provider` overrides are strict, including `native` (active-only):
-they disable fallback. A per-call execution model requires a concrete provider.
+`PI_SEARCH_MODEL` pins that backend's registry model. The public search tool
+cannot select a provider or execution model. Internal explicit selections are
+strict and subject to the same user admission policy.
 
 Automatic alternatives prefer dedicated retrieval before other authenticated
 native providers. Capability and pure adapter-specific request checks happen
@@ -25,8 +25,8 @@ skipped; an explicitly pinned primary must support the request.
 
 Off-provider automatic metered or unknown-cost backends require
 `PI_SEARCH_ALLOW_METERED=1` or `PI_SEARCH_PREFER_FREE=1`. Without either, only
-Firecrawl keyless and Brave's conservative free-mode admission participate off-provider.
-Firecrawl is the first alternative; prefer-free puts Brave immediately after it, not before active native search. The active provider is deliberate authentication selection; an unrelated
+Firecrawl keyless participates off-provider. Brave requires user admission even when paced.
+Firecrawl is the first alternative; prefer-free puts explicitly admitted metered Brave immediately after it, not before active native search. The active provider is deliberate authentication selection; an unrelated
 cached key/login is not spending permission. Subscription usage is not assumed
 free. Brave pacing and observed quota headers do not establish account balance
 or guarantee against paid overage.

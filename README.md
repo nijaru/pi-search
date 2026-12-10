@@ -12,13 +12,12 @@ To upgrade an existing install, reinstall an explicit published version
 (`pi install npm:@nijaru/pi-search@<version>`) and restart Pi. Pi leaves an
 exact version pin in its extension settings unchanged during `pi update`.
 
-Version `0.0.13` changes tool arguments and automatic routing. Read
-[Tool-call migration](#tool-call-migration) before upgrading. Direct-provider
-credentials resolve on first use; `0.0.9` ran configured commands during loading.
+Read [Tool-call migration](#tool-call-migration) before upgrading from older
+versions. Direct-provider credentials resolve only on first use.
 
 ## Use
 
-Two tools are available by default:
+The extension exposes two tools:
 
 - `web_search` finds sources with URLs, dates, and labeled provider text.
 - `web_fetch` reads a selected URL through bounded, safe extraction.
@@ -40,8 +39,9 @@ Then read a selected source:
 Search snippets are not verified page quotations. Results distinguish provider
 excerpts, generated summaries, and text of unspecified origin. Fetched content
 reports its extraction path. Everything retrieved remains untrusted data.
-To also include a cited backend-generated answer, explicitly request
-`advanced.answerMode: "auto"`; evidence alone is the default.
+The search tool returns evidence only, with at most eight sources by default
+(up to 20 explicitly) and 1,000 characters per excerpt. Backend-generated answers
+are not exposed; Pi owns synthesis.
 
 ### Search routing
 
@@ -62,7 +62,7 @@ not enable search inside every chat turn. Routing matches the Pi provider and
 API, not the model name. For example, selecting a Gemini model through
 Antigravity, Vertex AI, or a generic proxy does not activate the `google`
 adapter. A compatible Gemini Developer API model can still be selected
-explicitly with `advanced.provider: "gemini"`. Automatic native routing normally
+by configuring `search.primary: "gemini"`. Automatic native routing normally
 uses the active model; OpenAI can select an eligible Responses model when its
 active model is excluded. An unrelated cached login does not take over.
 
@@ -79,7 +79,7 @@ Only configured, compatible backends participate. Dedicated answer-synthesis ada
 
 Off-provider metered or unknown-cost alternatives require
 `PI_SEARCH_ALLOW_METERED=1` or `PI_SEARCH_PREFER_FREE=1`. Without either,
-only keyless Firecrawl and conservatively admitted Brave are automatic off-provider alternatives.
+only keyless Firecrawl is an automatic off-provider alternative.
 Prefer-free puts Brave immediately after Firecrawl, never ahead of the active native path.
 Firecrawl receives the query and optional domain filters (not fetched page contents or credentials) at its hosted API.
 It is accountless and quota-limited, not a local search index. Use an explicit fallback list without `firecrawl` to opt out. Firecrawl supports either included or excluded domains (not both); hard dates, social and other unsupported controls skip it. Keyless quota refusals advance to the next admitted backend and temporarily cool down Firecrawl for the extension instance. Subscription quota and billing are unknown, not reported as free;
@@ -103,21 +103,23 @@ not enable disabled adapters or resolve credentials at startup. Missing
 allowlist adapters are skipped, so one list can be used across installations.
 A fixed primary must support the request; it does not silently change providers
 to work around incompatible constraints. It can still use safe automatic
-fallback after rejection. Per-call `advanced.provider` overrides (including
-`native`) are strict and never fall through.
+fallback after rejection. Backend and model selection are user configuration,
+not model-controlled tool arguments. Brave pacing does not grant spending admission.
 
-Most calls need no backend controls. Specialized requests use `advanced`:
+Most calls need only a query. Use `mode: "fresh"` for a recency preference,
+`domains` or `dateRange` only for required restrictions, and `x` to search X posts:
 
 ```json
-{"query":"recent runtime changes","advanced":{"provider":"exa"}}
+{"query":"recent compiler changes","mode":"fresh"}
+{"query":"compiler announcement","x":{"includeHandles":["modular"]}}
 ```
 
-`advanced` also holds `executionModel`, `mode`, `social`, `answerMode`, and
-provider-native context, live-access, token-budget, and image controls.
-`userLocation`, domain filters, and date filters stay at the top level.
-Unsupported hard constraints are rejected, never silently dropped; an explicit
-primary does not change providers to work around them. Automatic selection can
-choose a compatible backend before any request is dispatched.
+Use `"x": {}` for an unrestricted X search; it is not a general web query.
+X search requires a compatible active or user-admitted backend. An explicit
+primary must satisfy the request. Unsupported hard constraints are not silently
+dropped. If publication dates cannot be verified locally, the results carry a
+warning. The agent should refine queries or fetch selected URLs, not switch
+providers to evade policy.
 
 ## Configuration
 
@@ -196,7 +198,7 @@ configuration. Use installed executables on Pi's `PATH` or absolute paths;
 commands must not require terminal input.
 
 **Credential lifecycle (`0.0.10`+):** Startup validates the file without
-executing commands. Direct-provider hints use
+executing commands. Direct-provider registration uses
 nonempty env keys or validated command references to determine configuration;
 Firecrawl keyless has no credential.
 Each command runs on its key's first use, at most once per extension instance;
@@ -229,24 +231,20 @@ export EXA_API_KEY=...
 export DEEPSEEK_API_KEY=...            # $0.75 per 1K successful requests
 # Admit metered/unknown-cost off-provider alternatives in automatic routing:
 # export PI_SEARCH_ALLOW_METERED=1
-# Prefer admitted free-mode Brave before other alternatives (after active native search).
-# This also admits metered alternatives if Brave cannot serve the request:
+# Prefer paced Brave before other admitted metered alternatives (after active native search and Firecrawl).
+# This admits metered alternatives:
 # export PI_SEARCH_PREFER_FREE=1
 
 # Optional last-resort keyword/fresh search
 export BRAVE_API_KEY=...
-# Configured Brave uses conservative free-mode admission by default:
-# request starts are spaced by 1s and observed quota headers are honored.
-# This explicit setting is optional; set it to 0 only when deliberately using
-# metered Brave with the opt-in below.
-export PI_SEARCH_BRAVE_FREE_ONLY=1
-# Free mode does not inspect account billing or guarantee no paid overage.
-# Explicit advanced.provider or PI_SEARCH_PROVIDER is a deliberate billing opt-in.
+# Brave is paced at one request start per second by default; this is not
+# spending permission. Opt in through a primary, allowlist or metered policy.
+# export PI_SEARCH_BRAVE_FREE_ONLY=1
 
 # Explicit secondary providers
 export PARALLEL_API_KEY=...
 export X_API_BEARER_TOKEN=...         # explicit official X API search
-# Optional: to deliberately disable Brave's default free-mode pacing:
+# Optional: to disable Brave's default pacing:
 # export PI_SEARCH_BRAVE_FREE_ONLY=0
 # export PI_SEARCH_ALLOW_METERED=1
 
@@ -258,19 +256,12 @@ workload identity federation. It uses Claude's basic `web_search_20250305`
 tool, not dynamic filtering. Anthropic Pro/Max subscription search is not
 supported; its tokens are rejected before dispatch. Pi's `/login xai`
 subscription flow is supported for Grok web/X search.
-`PI_SEARCH_MODEL` and `advanced.executionModel` pin a compatible registry
-model for a named backend.
-An explicit `advanced.provider: "native"` requires the active native path and
-disables fallback for that call.
-
-To fetch a few result pages within a search, pass
-`fetch: { "maxResults": 2, "maxLength": 4000 }`. Omit it for ordinary search,
-then use `web_fetch` after selecting a source.
+Use `PI_SEARCH_MODEL` or `search.executionModel` to pin a compatible registry
+model for a configured primary. Set an empty fallback list to disable alternatives.
 
 ### Cloudflare Web Search
 
-Cloudflare routes search through Ceramic, Exa, or Linkup. Once configured, it is available as an explicit primary, allowlist entry,
-or per-call override. It is not an automatic default alternative:
+Cloudflare routes search through Ceramic, Exa, or Linkup. Once configured, it is available as an explicit primary or allowlist entry. It is not an automatic default alternative:
 
 ```bash
 export CLOUDFLARE_ACCOUNT_ID=...
@@ -280,7 +271,7 @@ export PI_SEARCH_CLOUDFLARE_PROVIDER=exa  # required: exa, linkup, or ceramic
 # export PI_SEARCH_CLOUDFLARE_BYOK_ALIAS=default
 ```
 
-Use `advanced.provider: "cloudflare"` with `web_search`. The API token
+Set `PI_SEARCH_PROVIDER=cloudflare` to use it as the primary. The API token
 needs **Workers AI Read** and **AI Gateway Read** permissions. Queries are
 limited to 1,024 characters and results to 10. Domain/date/social filters and
 native-model controls are rejected, not silently dropped. Results identify
@@ -302,7 +293,7 @@ handling, not permission to retain results yourself.
 
 ### DeepSeek Search
 
-DeepSeek Search is a direct metered provider (`advanced.provider: "deepseek"`). The
+DeepSeek Search is a direct metered provider. The
 adapter composes domain and inclusive publication-date filters into DeepSeek's
 documented `site:`, `-site:`, `after:`, and `before:` query operators, and
 requests the model-oriented summary rather than full page content; readable
@@ -322,19 +313,15 @@ stored only in Pi's model registry does not register it.
 
 ### Local and virtual models
 
-Search queries retain the 2,000-character runtime limit. The tool schema
-omits that nested string bound because llama.cpp cannot compile it; validation
-still rejects overlong queries before search. This works with direct local
-models and virtual routes without endpoint detection or request rewriting.
+Search queries have a 2,000-character limit. The same small task-level schema
+is exposed regardless of installed credentials or chat provider; no endpoint
+detection or request rewriting is needed.
 
 ## Fetch coverage
 
 Tool results use compact readable model content and a compact Pi display;
 expanded tool details retain the normalized metadata and source evidence.
-Native grounded answers include citations. xAI X search accepts bounded handle,
-date-range, and opt-in image/video-understanding constraints. `web_search` can
-opt into bounded fetching of selected result pages with
-`fetch: { "maxResults": 2, "maxLength": 4000 }`; fetched pages remain untrusted.
+xAI X search accepts bounded handle, date-range, and opt-in image/video-understanding constraints. Use `web_fetch` to inspect selected result pages; search never automatically fetches pages.
 `web_fetch` owns direct HTTPS/HTTP fetching with SSRF protection, redirect
 validation, response limits, cancellation, Markdown content negotiation, local
 Readability/Turndown extraction, and untrusted-content fencing. It also supports:
@@ -378,10 +365,9 @@ Snapshots are memory-only and scoped to one Pi extension instance: at most
 8 entries and 16 MiB of accounted payload, expiring 15 minutes after creation.
 Reads do not extend expiry. Oversized extractions are not retained. Reload,
 shutdown, or session replacement clears the store. Snapshot paging cannot
-extend the fetcher's extraction/paging cap. Search enrichment and ordinary
-fetches share the same store and report only IDs still retained when their
-response is finalized. A large enrichment call can return pages without IDs after eviction.
-Unshown pages are released. X disconnect/direct-only changes stop future
+extend the fetcher's extraction/paging cap. When a snapshot has another page,
+model-visible output includes the exact continuation call with the original URL,
+ID and next offset. X disconnect/direct-only changes stop future
 browser reads, not access to content already retained in this local instance;
 reload or shutdown clears that evidence along with all other snapshots.
 
@@ -390,7 +376,7 @@ reload or shutdown clears that evidence along with all other snapshots.
 Pass an X/Twitter post or Article URL to `web_fetch`. Public reads use
 [FxTwitter](https://docs.fxembed.com/api/introduction/) without keys, an X account,
 or configuration. The post ID is sent to FxTwitter; no paid X API or Grok call is
-made. This also applies to X URLs selected for search enrichment.
+made.
 Results identify the extraction path and remain untrusted.
 
 Long posts retain their full supplied text. Articles preserve headings, links,
@@ -491,13 +477,14 @@ post URL instead.
 
 ### Tool-call migration
 
-`0.0.13` replaces flat search controls with `advanced`:
-`provider`, `executionModel`, `mode`, `social`, `answerMode`, and native controls
-move there. `includeContent`/`contentResults`/`contentMaxLength` become
-`fetch: { "maxResults": 2, "maxLength": 4000 }`. Rerun old tool calls using the current schema; no legacy argument translation is added. `web_research`, Brave Answers, and Parallel Responses are removed; use ordinary search/fetch calls and Pi's agent loop. Native provider answers remain opt-in. Automatic
-routing now follows the active provider/authentication, with approved ordered
-alternatives; `PI_SEARCH_FALLBACK_PROVIDERS` replaces the singular
-`PI_SEARCH_FALLBACK_PROVIDER` setting.
+The current search schema accepts only `query`, `maxResults`, `domains`,
+`dateRange`, `mode`, and `x`. Move `advanced.mode` to `mode` and
+`advanced.social` to `x`. Choose a provider or execution model through
+user configuration. Legacy `advanced`, `fetch`, native answer/image/location/
+token-budget controls and old flat provider fields are rejected before dispatch.
+Use separate `web_fetch` calls rather than source enrichment. Backend answers
+are not exposed. `web_research`, Brave Answers, and Parallel Responses have
+been removed. Pi owns multi-query orchestration.
 
 ## Development
 

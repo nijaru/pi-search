@@ -15,8 +15,9 @@ The public tool surface is limited to:
 - `web_search`: structured results and provenance, not an opaque answer.
 - `web_fetch`: bounded, safe extraction from a selected URL.
 
-The extension should support multiple provider adapters, but provider choice is
-an implementation detail unless explicitly requested. Normal search stops at
+The extension supports multiple provider adapters, but the public tool schema
+is task-level. Provider/model choice and billing admission belong to user
+configuration, never agent-generated arguments. Normal search stops at
 one successful backend; sequential safe fallback is not provider fan-out.
 Pi owns multi-query orchestration.
 
@@ -44,10 +45,10 @@ Pi owns multi-query orchestration.
 - Keep model-mediated providers behind an explicit execution context carrying
   model selection and credential lookup; never read Pi auth state globally.
 - Automatic routing follows active provider/API authentication, not model-name
-  heuristics or unrelated cached logins. Explicit per-call overrides are strict.
-  Search uses one ordered plan executor. Adapter preflight must stay pure and precede credential use.
-- Keep provider summaries optional and excerpt text paired with its provenance.
-  Pi owns synthesis.
+  heuristics or unrelated cached logins. Internal explicit selections are strict and subject to user admission. No
+  public provider/model override, no automatic source enrichment. Search uses one ordered plan executor. Adapter preflight must stay pure and precede credential use.
+- The search tool returns evidence only, with excerpt text paired with its
+  provenance. Pi owns synthesis; legacy results remain renderable.
 - Add timeouts, cancellation, redirect validation, response-size limits, and
   SSRF protection to network paths. Treat remote content as untrusted and
   isolate possible prompt injection from instructions.

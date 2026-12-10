@@ -18,8 +18,7 @@ works.
 - Exercise representative HTML, Markdown, text, JSON, redirects, oversized
   responses, PDFs, and scanned/encrypted failures. Check extraction fidelity
   and stable snapshot paging without adding a browser or remote converter.
-- Verify configured direct search, explicit fallback diagnostics, source
-  enrichment, and strict per-call selection. Do not run comparison calls merely
+- Verify configured direct search, fallback diagnostics, task-level arguments, selected fetch and continuation, and strict user-configured selection. Do not run comparison calls merely
   to rank providers; use representative published evidence for portfolio
   decisions.
 - Preserve provider-reported Brave quota windows and the distinction between
