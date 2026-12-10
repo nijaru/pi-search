@@ -294,6 +294,7 @@ describe("extension registration", () => {
 			{ id: "grok-chat", provider: "xai", api: "openai-responses", baseUrl: "https://xai.example/v1" },
 			{ id: "gpt-5-pro", provider: "openai", api: "openai-responses", baseUrl: "https://api.example/v1" },
 		];
+		process.env.PI_SEARCH_FALLBACK_PROVIDERS = "";
 		const urls: string[] = [];
 		const authModels: string[] = [];
 		const authIds: string[] = [];
@@ -404,6 +405,7 @@ describe("extension registration", () => {
 	});
 
 	it("falls back from unsupported Anthropic subscription auth before making a native paid request", async () => {
+		process.env.PI_SEARCH_FALLBACK_PROVIDERS = "brave";
 		process.env.BRAVE_API_KEY = "test-key";
 		const selected = { id: "claude-chat", provider: "anthropic", api: "anthropic-messages", baseUrl: "https://api.anthropic.com" };
 		const calls: string[] = [];
@@ -430,6 +432,7 @@ describe("extension registration", () => {
 		}) as unknown as typeof fetch;
 		const selected = { id: "search-model", provider: "openai-codex", api: "openai-codex-responses", baseUrl: "https://chatgpt.example/backend-api/codex" };
 		const ctx = { model: selected, modelRegistry: { getAvailable: () => [selected], find: () => selected, getApiKeyAndHeaders: async () => ({ ok: true as const, apiKey: "test-token" }) } } as never;
+		process.env.PI_SEARCH_FALLBACK_PROVIDERS = "";
 		const initial = await register();
 		await expect(initial.tools.get("web_search")!.execute("call", { query: "q" }, undefined, undefined, ctx)).rejects.toMatchObject({ code: "WEB_SEARCH_AUTH" });
 		expect(calls).toHaveLength(1);
@@ -439,6 +442,18 @@ describe("extension registration", () => {
 		expect(calls).toHaveLength(3);
 		expect(result.details).toMatchObject({ provider: "exa", attemptedProviders: ["openai-codex", "exa"], results: [{ excerptKind: "provider-excerpt" }] });
 		expect(result.details?.warnings).toContainEqual(expect.objectContaining({ code: "provider-fallback" }));
+	});
+
+	it("searches with no credentials through Firecrawl and does not forward authorization", async () => {
+		globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
+			expect(String(url)).toBe("https://api.firecrawl.dev/v2/search");
+			expect(new Headers(init?.headers).has("authorization")).toBe(false);
+			expect(JSON.parse(String(init?.body))).toMatchObject({ query: "q", sources: [{ type: "web" }] });
+			return Response.json({ success: true, data: { web: [{ url: "https://example.com/", title: "Example", description: "Evidence" }] } });
+		}) as unknown as typeof fetch;
+		const { tools } = await register();
+		const result = await tools.get("web_search")!.execute("call", { query: "q" }, undefined, undefined, { modelRegistry: { getAvailable: () => [] } } as never);
+		expect(result.details).toMatchObject({ provider: "firecrawl", attemptedProviders: ["firecrawl"], results: [{ url: "https://example.com/", excerpt: "Evidence", excerptKind: "provider-excerpt" }] });
 	});
 
 	it("rejects invalid or unavailable installation preferences before registering tools", async () => {

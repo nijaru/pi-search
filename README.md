@@ -55,7 +55,7 @@ Automatic search prefers your active model's provider and authentication:
 | Claude Messages API (`anthropic`) | Anthropic server-side web search |
 | Grok | xAI web search, or X search for social constraints |
 | Meta Responses | Meta web search, when supported |
-| Unsupported or local provider | Compatible approved alternatives |
+| Unsupported or local provider | Firecrawl keyless, then compatible approved alternatives |
 
 Native search runs in a separate request when Pi calls `web_search`; it does
 not enable search inside every chat turn. Routing matches the Pi provider and
@@ -72,7 +72,7 @@ sequentially through an ordered list and stops at the first success. There is
 no fan-out. Timeouts, network failures, malformed responses, cancellation, and
 failures carrying reported usage do not trigger another provider.
 
-The default alternatives are dedicated retrieval first: Exa, DeepSeek, Brave,
+The default alternatives start with [Firecrawl Keyless](https://github.com/firecrawl/firecrawl), then dedicated retrieval: Exa, DeepSeek, Brave,
 Parallel, Cloudflare; then Codex, OpenAI, Gemini, xAI, Anthropic, Meta. Social
 requests also admit official X search and use xAI X rather than web search.
 Only configured, compatible backends participate. Answer-synthesis adapters
@@ -80,9 +80,10 @@ never enter the default list.
 
 Off-provider metered or unknown-cost alternatives require
 `PI_SEARCH_ALLOW_METERED=1` or `PI_SEARCH_PREFER_FREE=1`. Without either,
-only conservatively admitted Brave is an automatic off-provider alternative.
-Prefer-free puts Brave first among alternatives, never ahead of the active
-native path. Subscription quota and billing are unknown, not reported as free;
+only keyless Firecrawl and conservatively admitted Brave are automatic off-provider alternatives.
+Prefer-free puts Brave immediately after Firecrawl, never ahead of the active native path.
+Firecrawl receives the query (not fetched page contents or credentials) at its hosted API.
+It is accountless and quota-limited, not a local search index. Use an explicit fallback list without `firecrawl` to opt out. Hard domain/date/social and other unsupported controls skip Firecrawl. Subscription quota and billing are unknown, not reported as free;
 Brave's pacing is not a guarantee against account overage.
 
 Usually leave `PI_SEARCH_PROVIDER` unset or `auto`. Optional preferences:

@@ -68,7 +68,7 @@ at startup; a call checks available registry metadata before execution.
   adapter-owned builders for finer limits such as Parallel date precision and
   DeepSeek composed-query length. Preflight never resolves credentials or
   performs I/O. Explicit primaries/overrides fail on unsupported constraints.
-- Default automatic alternatives prefer dedicated retrieval, then other native
+- Default automatic alternatives start with keyless Firecrawl, then other dedicated retrieval, then other native
   adapters, subject to spending admission. An ordered explicit allowlist can
   replace them. Unavailable/incompatible alternatives are skipped, so an unused
   fallback cannot block a healthy primary. Execution rechecks changing model

@@ -31,6 +31,11 @@ works.
   dependencies on supported platforms; offline source tests alone do not
   establish installation compatibility.
 
+## Keyless search and extraction follow-up
+
+- Validate Firecrawl keyless REST search against the live service, including success, quota rejection and malformed responses. It sends only the search query to the hosted provider; it does not read any account credential.
+- Evaluate Firecrawl Local only with cloud forwarding disabled, public-target enforcement, bounded subprocess or isolated loopback server lifecycle, and no browser authentication. Keep hosted extraction separately opt-in; do not send URLs after SSRF or authenticated extraction failures. Validate before enabling either fallback.
+
 ## Selective additions
 
 These are hypotheses, not commitments or a checklist to fill out:

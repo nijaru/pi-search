@@ -7,6 +7,7 @@ import { createBraveProvider, BraveQuotaTracker } from "./brave";
 import { createBraveAnswersProvider } from "./brave-answers";
 import { createCodexProvider } from "./codex";
 import { createDeepSeekProvider } from "./deepseek";
+import { createFirecrawlProvider } from "./firecrawl";
 import { createExaProvider } from "./exa";
 import { createCloudflareProvider, type CloudflareUpstream } from "./cloudflare";
 import { createGeminiProvider } from "./gemini";
@@ -103,7 +104,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 		: process.env.PI_SEARCH_PREFER_FREE === "1" ? "prefer-free" : "free-only";
 	// One configured registry owns both dispatch and the exposed provider hints.
 	const providers = [
-		openai, codex, gemini, xai, xaiX, anthropic, meta,
+		openai, codex, gemini, xai, xaiX, anthropic, meta, createFirecrawlProvider(),
 		...(credentials.has("EXA_API_KEY") ? [exa] : []),
 		...(credentials.has("DEEPSEEK_API_KEY") ? [deepseek] : []),
 		...(credentials.has("BRAVE_API_KEY") ? [brave] : []),

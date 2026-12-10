@@ -600,6 +600,7 @@ export type ProviderId =
 	| "openai-codex"
 	| "gemini"
 	| "brave"
+	| "firecrawl"
 	| "exa"
 	| "deepseek"
 	| "cloudflare"
@@ -619,6 +620,7 @@ export const SEARCH_PROVIDER_HINT_IDS = [
 	"openai-codex",
 	"gemini",
 	"brave",
+	"firecrawl",
 	"exa",
 	"deepseek",
 	"cloudflare",

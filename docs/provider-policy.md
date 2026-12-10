@@ -25,9 +25,8 @@ skipped; an explicitly pinned primary must support the request.
 
 Off-provider automatic metered or unknown-cost backends require
 `PI_SEARCH_ALLOW_METERED=1` or `PI_SEARCH_PREFER_FREE=1`. Without either, only
-Brave's conservative free-mode admission participates off-provider.
-Prefer-free puts Brave before other alternatives, not before active native
-search. The active provider is deliberate authentication selection; an unrelated
+Firecrawl keyless and Brave's conservative free-mode admission participate off-provider.
+Firecrawl is the first alternative; prefer-free puts Brave immediately after it, not before active native search. The active provider is deliberate authentication selection; an unrelated
 cached key/login is not spending permission. Subscription usage is not assumed
 free. Brave pacing and observed quota headers do not establish account balance
 or guarantee against paid overage.
@@ -51,6 +50,7 @@ or same-provider retry is added. Every executed attempt is visible.
 | Codex standalone `alpha/search` | Active ChatGPT/Codex; otherwise admitted native fallback | Pi model registry |
 | OpenAI Responses | Active API GPT; otherwise admitted native fallback | Pi model registry; separate API billing |
 | Gemini, xAI web/X, Anthropic, Meta | Matching active provider; otherwise admitted native fallback | Pi model registry |
+| Firecrawl Keyless | First ordinary-web alternative; no account billing, quota-limited | None; fixed hosted REST endpoint |
 | Exa, DeepSeek | Dedicated metered alternatives | `EXA_API_KEY`, `DEEPSEEK_API_KEY` |
 | Brave | Paced/quota-aware alternative; first alternative in prefer-free mode | `BRAVE_API_KEY` |
 | Parallel Search | Dedicated metered alternative after Brave | `PARALLEL_API_KEY` |
