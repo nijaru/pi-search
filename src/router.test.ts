@@ -36,7 +36,7 @@ describe("search backend policy", () => {
 		for (const [active, expected] of [[codexModel, "openai-codex"], [openaiModel, "openai"], [googleModel, "gemini"], [undefined, "exa"], [model("local", "openai-completions"), "exa"]] as const) {
 			const result = route({ query: "q" }, context(active));
 			expect(result.providers[0].id).toBe(expected);
-			expect(result.providers.map(provider => provider.id)).toEqual([expected, ...["exa", "brave", "openai-codex", "openai", "gemini"].filter(id => id !== expected)]);
+			expect(result.providers.map(provider => provider.id)).toEqual([expected, ...["exa", "brave"].filter(id => id !== expected)]);
 		}
 	});
 	it("keeps configured primary selection independent of the active chat model", () => {
@@ -57,15 +57,15 @@ describe("search backend policy", () => {
 		expect(execution?.model).toBeUndefined();
 		expect(execution?.modelRegistry).toBe(registry);
 	});
-	it("admits the active authentication but does not turn other cached keys or logins into spending consent", () => {
+	it("admits dedicated credentials by default but not unrelated native authentication", () => {
 		const route = createSearchRouter({ providers: [codex, openai, gemini, exa, brave] });
-		expect(route({ query: "q" }, context(openaiModel)).providers.map(p => p.id)).toEqual(["openai"]);
-		expect(route({ query: "q" }, context(googleModel)).providers.map(p => p.id)).toEqual(["gemini"]);
-		expect(route({ query: "q" }, context(codexModel)).providers.map(p => p.id)).toEqual(["openai-codex"]);
-		expect(() => route({ query: "q" }, context(model("local", "openai-completions")))).toThrow(/No eligible/);
-		expect(() => createSearchRouter({ providers: [codex, openai, exa] })({ query: "q" }, context())).toThrow(/No eligible/);
+		expect(route({ query: "q" }, context(openaiModel)).providers.map(p => p.id)).toEqual(["openai", "exa", "brave"]);
+		expect(route({ query: "q" }, context(googleModel)).providers.map(p => p.id)).toEqual(["gemini", "exa", "brave"]);
+		expect(route({ query: "q" }, context(codexModel)).providers.map(p => p.id)).toEqual(["openai-codex", "exa", "brave"]);
+		expect(route({ query: "q" }, context(model("local", "openai-completions"))).providers.map(p => p.id)).toEqual(["exa", "brave"]);
+		expect(() => createSearchRouter({ providers: [codex, openai] })({ query: "q" }, context())).toThrow(/No eligible/);
 	});
-	it("uses dedicated search before off-provider model calls under metered admission", () => {
+	it("uses dedicated search without cross-provider model calls", () => {
 		const options = { billingPolicy: "allow-configured-metered" as const };
 		expect(createSearchRouter({ ...options, providers: [openai, exa, deepseek] })({ query: "q" }, context()).providers[0].id).toBe("exa");
 		expect(createSearchRouter({ ...options, providers: [exa, deepseek] })({ query: "q" }, context()).providers[0].id).toBe("exa");
@@ -73,7 +73,7 @@ describe("search backend policy", () => {
 	});
 	it("orders admitted Brave before API-key fallbacks in prefer-free mode", () => {
 		const route = createSearchRouter({ providers: [openai, exa, brave], billingPolicy: "prefer-free" });
-		expect(route({ query: "q" }, context()).providers.map(p => p.id)).toEqual(["brave", "exa", "openai"]);
+		expect(route({ query: "q" }, context()).providers.map(p => p.id)).toEqual(["brave", "exa"]);
 	});
 	it("uses an explicit ordered allowlist, skips missing adapters, deduplicates the preferred provider, and keeps hints strict", () => {
 		const route = createSearchRouter({ providers: [codex, exa, deepseek], fallbacks: ["deepseek", "parallel", "exa", "openai-codex"] });
@@ -105,7 +105,7 @@ describe("search backend policy", () => {
 	});
 	it("shares OpenAI automatic model eligibility with the adapter while retaining explicit model pins", () => {
 		const ctx = context(undefined, [model("openai", "openai-responses", "gpt-5-pro")]);
-		const route = createSearchRouter({ providers: [openai, exa], billingPolicy: "allow-configured-metered" });
+		const route = createSearchRouter({ providers: [openai, exa], fallbacks: ["exa", "openai"] });
 		expect(route({ query: "q" }, ctx).providers[0].id).toBe("exa");
 		expect(() => route({ query: "q", providerHint: "openai" }, ctx)).toThrow(/No available openai/);
 		expect(route({ query: "q", providerHint: "openai", executionModel: "gpt-5-pro" }, ctx).providers[0].id).toBe("openai");
@@ -130,7 +130,7 @@ describe("search backend policy", () => {
 		expect(seen).toEqual([undefined, openaiModel.id]);
 	});
 	it("routes around unsupported filters before automatic dispatch without dropping them", () => {
-		const route = createSearchRouter({ providers: [codex, xaiX, exa], billingPolicy: "allow-configured-metered" });
+		const route = createSearchRouter({ providers: [codex, xaiX, exa], fallbacks: ["exa", "openai-codex"] });
 		expect(route({ query: "q", dateRange: { from: "2026-01-01" } }, context(xaiModel)).providers[0].id).toBe("exa");
 		const strict = createSearchRouter({ providers: [codex, exa], primary: "openai-codex" });
 		expect(() => strict({ query: "q", dateRange: { from: "2026-01-01" } }, context())).toThrow(/date range/);
@@ -172,8 +172,9 @@ describe("search backend policy", () => {
 		expect(createSearchRouter({ providers: [brave], primary: "brave" })({ query: "q", social: { understandImages: false }, dateRange: {} }, context()).providers[0].id).toBe("brave");
 	});
 	it("honors Brave admission and observed quota for explicit and automatic routing", () => {
-		expect(() => createSearchRouter({ providers: [brave] })({ query: "q" }, context())).toThrow(/No eligible/);
-		expect(() => createSearchRouter({ providers: [brave] })({ query: "q", providerHint: "brave" }, context())).toThrow(/not admitted/);
+		expect(createSearchRouter({ providers: [brave] })({ query: "q" }, context()).providers[0].id).toBe("brave");
+		expect(() => createSearchRouter({ providers: [brave], billingPolicy: "free-only" })({ query: "q" }, context())).toThrow(/No eligible/);
+		expect(() => createSearchRouter({ providers: [brave], billingPolicy: "free-only" })({ query: "q", providerHint: "brave" }, context())).toThrow(/not admitted/);
 		expect(createSearchRouter({ providers: [brave], primary: "brave" })({ query: "q" }, context()).providers[0].id).toBe("brave");
 		expect(createSearchRouter({ providers: [brave], fallbacks: ["brave"] })({ query: "q" }, context()).providers[0].id).toBe("brave");
 		const capacity = { canAttempt: () => false, observe: () => {}, snapshot: () => ({ windows: [{ remaining: 0 }] }) };
@@ -182,12 +183,19 @@ describe("search backend policy", () => {
 		expect(() => createSearchRouter(options)({ query: "q" }, context())).toThrow(/quota window/);
 		expect(createSearchRouter({ ...options, fallbacks: undefined, billingPolicy: "prefer-free" })({ query: "q" }, context()).providers[0].id).toBe("exa");
 	});
-	it("includes dedicated retrieval and authenticated native fallbacks, but not unsolicited X search", () => {
-		const providers = [provider("cloudflare"), provider("parallel"), provider("x"), gemini];
-		const route = createSearchRouter({ providers, billingPolicy: "allow-configured-metered" });
-		expect(route({ query: "q" }, context()).providers.map(p => p.id)).toEqual(["parallel", "gemini"]);
-		for (const adapter of [providers[1]!, gemini]) expect(route({ query: "q", providerHint: adapter.id }, context()).providers[0].id).toBe(adapter.id);
-		for (const id of ["cloudflare", "x"]) expect(() => route({ query: "q", providerHint: id }, context())).toThrow(/not admitted/);
+	it("uses configured dedicated providers in preferred order, excludes other native logins and gateways, and scopes X", () => {
+		const firecrawl = { ...provider("firecrawl"), profile: { auth: "none" as const, costModel: "free" as const } };
+		const providers = [provider("cloudflare"), provider("parallel"), provider("x", { social: true }), gemini, codex, xaiX, exa, deepseek, brave, firecrawl];
+		const route = createSearchRouter({ providers });
+		expect(route({ query: "q" }, context(codexModel)).providers.map(p => p.id)).toEqual(["openai-codex", "firecrawl", "exa", "deepseek", "brave", "parallel"]);
+		expect(route({ query: "q" }, context()).providers.map(p => p.id)).toEqual(["firecrawl", "exa", "deepseek", "brave", "parallel"]);
+		expect(route({ query: "q", scope: "x" }, context(xaiModel)).providers.map(p => p.id)).toEqual(["xai-x", "x"]);
+		expect(route({ query: "q", scope: "x" }, context()).providers.map(p => p.id)).toEqual(["x"]);
+		for (const id of ["cloudflare", "gemini", "x", "xai-x"]) expect(() => route({ query: "q", providerHint: id }, context())).toThrow(/not admitted/);
+		const optedOut = createSearchRouter({ providers, billingPolicy: "free-only", fallbacks: ["exa", "firecrawl", "gemini", "brave"] });
+		expect(optedOut({ query: "q" }, context(codexModel)).providers.map(p => p.id)).toEqual(["openai-codex", "firecrawl"]);
+		expect(() => optedOut({ query: "q", providerHint: "exa" }, context())).toThrow(/not admitted/);
+		expect(createSearchRouter({ providers, fallbacks: ["brave", "gemini", "cloudflare", "firecrawl"] })({ query: "q" }, context()).providers.map(p => p.id)).toEqual(["brave", "gemini", "cloudflare", "firecrawl"]);
 	});
 	it("keeps the native override active-only without fallback", () => {
 		const route = createSearchRouter({ providers: [gemini, xai, xaiX] });

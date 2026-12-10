@@ -59,7 +59,7 @@ export async function loadConfig(agentDir: string, env: Environment) {
 		firecrawlLocal: merged.PI_SEARCH_FIRECRAWL_LOCAL === "1",
 		allowRemoteExtraction: merged.PI_SEARCH_ALLOW_REMOTE_EXTRACTION === "1",
 		braveFreeOnly: merged.PI_SEARCH_BRAVE_FREE_ONLY !== "0",
-		billingPolicy: merged.PI_SEARCH_ALLOW_METERED !== "1" ? "free-only" as const
+		billingPolicy: merged.PI_SEARCH_ALLOW_METERED !== undefined && merged.PI_SEARCH_ALLOW_METERED !== "1" ? "free-only" as const
 			: merged.PI_SEARCH_PREFER_FREE === "1" ? "prefer-free" as const : "allow-configured-metered" as const,
 	};
 }

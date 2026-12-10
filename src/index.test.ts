@@ -424,9 +424,9 @@ describe("extension registration", () => {
 		expect(result.details).toMatchObject({ provider: "firecrawl", attemptedProviders: ["firecrawl"], results: [{ url: "https://example.com/", excerpt: "Evidence", excerptKind: "provider-excerpt" }] });
 	});
 
-	it("uses domain-filtered keyless search and moves on from an explicit quota refusal without retrying", async () => {
+	it("uses domain-filtered keyless search and automatically falls back to configured Exa on quota refusal", async () => {
 		process.env.EXA_API_KEY = "test-key";
-		process.env.PI_SEARCH_FALLBACK_PROVIDERS = "firecrawl,exa";
+		process.env.BRAVE_API_KEY = "unused-key";
 		let firecrawlCalls = 0;
 		let exaCalls = 0;
 		globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
@@ -436,6 +436,7 @@ describe("extension registration", () => {
 				if (firecrawlCalls === 1) return Response.json({ success: true, data: { web: [{ url: "https://example.com/", title: "Evidence" }, { url: "https://elsewhere.test/" }] } });
 				return new Response("quota", { status: 402, headers: { "retry-after": "120" } });
 			}
+			expect(String(url)).toBe("https://api.exa.ai/search");
 			exaCalls++;
 			return Response.json({ results: [{ url: "https://example.com/", highlights: ["Evidence"] }] });
 		}) as unknown as typeof fetch;
@@ -452,6 +453,22 @@ describe("extension registration", () => {
 		}
 		expect(firecrawlCalls).toBe(2);
 		expect(exaCalls).toBe(2);
+	});
+
+	it("honors explicit metered opt-out even with a custom fallback list", async () => {
+		process.env.EXA_API_KEY = "test-key";
+		process.env.PI_SEARCH_FALLBACK_PROVIDERS = "firecrawl,exa";
+		await mkdir(join(dir, "pi-search"));
+		await writeFile(join(dir, "pi-search", "config.json"), JSON.stringify({ search: { allowMetered: false } }));
+		let calls = 0;
+		globalThis.fetch = (async (url: unknown) => {
+			calls++;
+			expect(String(url)).toBe("https://api.firecrawl.dev/v2/search");
+			return new Response("quota", { status: 402 });
+		}) as unknown as typeof fetch;
+		const { search } = await register();
+		await expect(search()).rejects.toMatchObject({ code: "WEB_SEARCH_RATE_LIMIT" });
+		expect(calls).toBe(1);
 	});
 
 	it("rejects invalid or unavailable installation preferences before registering tools", async () => {

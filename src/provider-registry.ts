@@ -77,7 +77,7 @@ export async function createProviderRegistry(agentDir: string, config: Awaited<R
 	})) : undefined;
 	const parallel = directProvider("PARALLEL_API_KEY", (apiKey) => createParallelProvider({ apiKey }));
 	const x = directProvider("X_API_BEARER_TOKEN", (bearerToken) => createXProvider({ bearerToken }));
-	// One configured registry owns dispatch; credentials alone are not spending admission.
+	// Dedicated search credentials admit default alternatives unless the user opts out.
 	const providers = [
 		openai, codex, gemini, xai, xaiX, anthropic, meta, createFirecrawlProvider(),
 		...(credentials.has("EXA_API_KEY") ? [exa] : []),
