@@ -72,15 +72,19 @@ sequentially through an ordered list and stops at the first success. There is
 no fan-out. Timeouts, network failures, malformed responses, cancellation, and
 failures carrying reported usage do not trigger another provider. Retryable network/5xx failures from always-keyless Firecrawl alone can advance to an already admitted alternative within the original deadline.
 
-The default alternatives start with [Firecrawl Keyless](https://github.com/firecrawl/firecrawl), then dedicated retrieval: Exa, DeepSeek, Brave,
-Parallel; then Codex, OpenAI, Gemini, xAI, Anthropic, Meta. Cloudflare is explicit-only. Social
-requests also admit official X search and use xAI X rather than web search.
-Only configured, compatible backends participate. Dedicated answer-synthesis adapters are removed; Pi owns synthesis.
+The default web alternatives are [Firecrawl Keyless](https://github.com/firecrawl/firecrawl), Exa, DeepSeek, Brave, and Parallel, in that order.
+Configured dedicated search credentials are sufficient to enable these potentially
+metered alternatives; no additional opt-in is needed. Explicit X searches
+use active xAI X search or configured official X search. Other native model
+accounts and Cloudflare are available only through an explicit primary or
+fallback list; unrelated cached logins are never used automatically.
 
-Off-provider metered or unknown-cost alternatives require
-`PI_SEARCH_ALLOW_METERED=1` or a user-named primary/allowlist. Without admission,
-only keyless Firecrawl is an automatic off-provider alternative.
-With metered opt-in, prefer-free puts Brave immediately after Firecrawl, never ahead of the active native path. Prefer-free alone does not admit metered providers.
+Set `search.allowMetered: false` (or `PI_SEARCH_ALLOW_METERED=0`) to
+disable all potentially metered alternatives, including those in a custom
+fallback list. This does not disable the active native path or an explicitly
+chosen primary. Prefer-free moves Brave immediately after Firecrawl without
+claiming that Brave is free. The first successful backend ends the search.
+
 Firecrawl receives the query and optional domain filters (not fetched page contents or credentials) at its hosted API.
 It is accountless and quota-limited, not a local search index. Use an explicit fallback list without `firecrawl` to opt out. Firecrawl supports either included or excluded domains (not both); hard dates, social and other unsupported controls skip it. Keyless quota refusals advance to the next admitted backend and temporarily cool down Firecrawl for the extension instance. Subscription quota and billing are unknown, not reported as free;
 Brave's pacing is not a guarantee against account overage.
@@ -98,9 +102,9 @@ Usually leave `PI_SEARCH_PROVIDER` unset or `auto`. Optional preferences:
 # export PI_SEARCH_FALLBACK_PROVIDERS=
 ```
 
-Named primaries and allowlist entries deliberately admit their billing, but do
-not enable disabled adapters or resolve credentials at startup. Missing
-allowlist adapters are skipped, so one list can be used across installations.
+Named primaries and allowlist entries select backends, but do not enable
+unconfigured adapters or resolve credentials at startup. Missing allowlist
+adapters are skipped, and the explicit metered opt-out still filters the list.
 A fixed primary must support the request; it does not silently change providers
 to work around incompatible constraints. It can still use safe automatic
 fallback after rejection. Backend and model selection are user configuration,
@@ -130,15 +134,14 @@ No configuration is required. Optional user routing settings live in
 ```json
 {
   "search": {
-    "fallbacks": ["firecrawl", "brave"],
-    "allowMetered": false
+    "fallbacks": ["firecrawl", "exa", "brave"]
   }
 }
 ```
 
-Omit `fallbacks` to use the default order; a supplied list deliberately admits
-its named backends, including their billing. An empty list disables alternatives.
-Optional `primary`, `executionModel`, `preferFree` and `braveFreeOnly` map to
+Omit `fallbacks` to use the default order; a supplied list replaces it. An
+empty list disables alternatives. Set `allowMetered: false` for keyless-only
+fallbacks. Optional `primary`, `executionModel`, `preferFree` and `braveFreeOnly` map to
 existing routing settings. Explicit environment settings override the file.
 Credentials remain separate; do not put secrets in this file. Reload Pi after
 changes.
@@ -228,18 +231,18 @@ Alternatively, configure direct keys and routing settings in the environment:
 ```bash
 # Optional direct search, independent of your chat model
 export EXA_API_KEY=...
-# Cheaper second metered path; selected after Exa when metered routing is allowed.
+# Cheaper second metered path; selected after Exa by default.
 export DEEPSEEK_API_KEY=...            # $0.75 per 1K successful requests
-# Admit metered/unknown-cost off-provider alternatives in automatic routing:
-# export PI_SEARCH_ALLOW_METERED=1
-# Prefer paced Brave before other admitted metered alternatives (after active native search and Firecrawl).
-# Set only alongside PI_SEARCH_ALLOW_METERED=1; this changes ordering, not admission.
+# Disable potentially metered fallback providers (enabled by default if configured):
+# export PI_SEARCH_ALLOW_METERED=0
+# Prefer paced Brave after the active native path and Firecrawl.
+# This changes ordering, not billing admission.
 # export PI_SEARCH_PREFER_FREE=1
 
 # Optional last-resort keyword/fresh search
 export BRAVE_API_KEY=...
-# Brave is paced at one request start per second by default; this is not
-# spending permission. Opt in through a primary, allowlist or metered policy.
+# Brave is paced at one request start per second by default; this does not
+# guarantee free capacity.
 # export PI_SEARCH_BRAVE_FREE_ONLY=1
 
 # Explicit secondary providers

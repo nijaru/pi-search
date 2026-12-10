@@ -18,25 +18,27 @@ behind an unrelated proxy is not proof of either OpenAI or Codex authentication.
 cannot select a provider or execution model. Internal explicit selections are
 strict and subject to the same user admission policy.
 
-Automatic alternatives prefer dedicated retrieval before other authenticated
-native providers. Capability and pure adapter-specific request checks happen
-before credentials or network work. Incompatible/unconfigured providers are
-skipped; an explicitly pinned primary must support the request.
+Automatic web alternatives are Firecrawl Keyless, Exa, DeepSeek, Brave, and
+Parallel in that order. Configured dedicated search credentials enable their
+respective potentially metered adapters by default. Explicit X searches admit
+configured official X search after the active native path. Unrelated cached
+native credentials and Cloudflare do not participate without explicit selection.
+Capability and adapter-specific request checks precede credentials or network
+work. Incompatible/unconfigured providers are skipped; a pinned primary must
+support the request.
 
-Off-provider automatic metered or unknown-cost backends require
-`PI_SEARCH_ALLOW_METERED=1` or a user-named primary/allowlist. Prefer-free only
-changes ordering after metered opt-in. Without admission, only
-Firecrawl keyless participates off-provider. Brave requires user admission even when paced.
-Firecrawl is the first alternative; prefer-free puts explicitly admitted metered Brave immediately after it, not before active native search. The active provider is deliberate authentication selection; an unrelated
-cached key/login is not spending permission. Subscription usage is not assumed
-free. Brave pacing and observed quota headers do not establish account balance
-or guarantee against paid overage.
+`PI_SEARCH_ALLOW_METERED=0` or `search.allowMetered: false` excludes all
+potentially metered alternatives, including those in a custom list. The
+active native provider and explicitly configured primary remain available.
+Prefer-free only changes ordering, putting Brave immediately after Firecrawl.
+Subscription usage is not assumed free, and Brave pacing and observed quota
+headers do not establish account balance or guarantee against paid overage.
 
 `PI_SEARCH_FALLBACK_PROVIDERS` replaces the default alternative list with an
-ordered allowlist. Its named entries deliberately admit spending, but cannot
-enable disabled adapters or manufacture credentials. Missing configured adapters
-are skipped; repeated IDs are rejected. An empty value disables alternatives.
-The preferred backend is never repeated in its own fallback list.
+ordered allowlist; it can name other native accounts or Cloudflare, subject
+to the metered opt-out. Missing configured adapters are skipped; repeated IDs
+are rejected. An empty value disables alternatives. The preferred backend
+is never repeated in its own fallback list.
 
 Only proven safe pre-dispatch failures or explicit auth/rate-limit rejections
 may advance to the next provider. A response carrying reported usage, ambiguous

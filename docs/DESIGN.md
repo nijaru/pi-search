@@ -68,10 +68,14 @@ at startup; a call checks available registry metadata before execution.
   adapter-owned builders for finer limits such as Parallel date precision and
   DeepSeek composed-query length. Preflight never resolves credentials or
   performs I/O. Explicit primaries fail on unsupported constraints. Empty explicit X scope remains an X request.
-- Default automatic alternatives start with keyless Firecrawl, then other dedicated retrieval, then other native
-  adapters, subject to spending admission. Only Firecrawl is automatic off-provider without metered opt-in or explicit allowlist. An ordered explicit allowlist can
-  replace them. Unavailable/incompatible alternatives are skipped, so an unused
-  fallback cannot block a healthy primary. Execution rechecks changing model
+- Default automatic web alternatives are keyless Firecrawl, Exa, DeepSeek,
+  Brave, and Parallel; dedicated search credentials enable the corresponding
+  adapters. X requests instead admit configured official X search after the
+  active native path. Unrelated native accounts and Cloudflare require explicit
+  selection. A custom ordered list replaces the defaults; explicit metered
+  opt-out filters all paid or unknown-cost alternatives, even in that list.
+  Unavailable/incompatible alternatives are skipped, so an unused fallback
+  cannot block a healthy primary. Execution rechecks changing model
   availability and quota before each attempt.
 - One sequential executor advances only after proven-safe failures, with one
   deadline shared across all attempts. The first success ends execution.

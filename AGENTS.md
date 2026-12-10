@@ -45,7 +45,9 @@ Pi owns multi-query orchestration.
 - Keep model-mediated providers behind an explicit execution context carrying
   model selection and credential lookup; never read Pi auth state globally.
 - Automatic routing follows active provider/API authentication, not model-name
-  heuristics or unrelated cached logins. Internal explicit selections are strict and subject to user admission. No
+  heuristics or unrelated cached logins. Configured dedicated search keys admit
+  default alternatives unless the user disables metered fallback; unrelated
+  native logins and Cloudflare require explicit selection. Internal explicit selections are strict and subject to user admission. No
   public provider/model override, no automatic source enrichment. Search uses one ordered plan executor. Adapter preflight must stay pure and precede credential use.
 - The search tool returns evidence only, with excerpt text paired with its
   provenance. Pi owns synthesis; legacy results remain renderable.
