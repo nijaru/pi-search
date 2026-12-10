@@ -125,6 +125,25 @@ choose a compatible backend before any request is dispatched.
 
 ## Configuration
 
+No configuration is required. Optional user routing settings live in
+`~/.pi/agent/pi-search/config.json` (under `getAgentDir()`):
+
+```json
+{
+  "search": {
+    "fallbacks": ["firecrawl", "brave"],
+    "allowMetered": false
+  }
+}
+```
+
+Omit `fallbacks` to use the default order; a supplied list deliberately admits
+its named backends, including their billing. An empty list disables alternatives.
+Optional `primary`, `executionModel`, `preferFree` and `braveFreeOnly` map to
+existing routing settings. Explicit environment settings override the file.
+Credentials remain separate; do not put secrets in this file. Reload Pi after
+changes.
+
 Direct-provider keys can come from environment variables or from shell
 commands in the optional user-only file
 `~/.pi/agent/pi-search/credentials.json` (under `getAgentDir()` when

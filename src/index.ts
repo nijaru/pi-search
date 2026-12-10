@@ -20,7 +20,7 @@ import { createMetaProvider } from "./meta";
 import { createSearchRouter } from "./router";
 import { createXProvider } from "./x";
 import { createXAIProvider } from "./xai";
-import { searchPreferences } from "./settings";
+import { loadConfig } from "./config";
 import { registerWebResearch } from "./research-tool";
 import { registerWebSearch } from "./search-tool";
 import { loadDirectCredentials, type SecretName } from "./credentials";
@@ -30,7 +30,7 @@ import { createProviderError } from "./errors";
 /** Register the evidence tools and their extension-instance resources. */
 export default async function (pi: ExtensionAPI): Promise<void> {
 	const agentDir = getAgentDir();
-	const preferences = searchPreferences(process.env);
+	const { preferences, braveFreeOnly, billingPolicy } = await loadConfig(agentDir, process.env);
 	const credentials = await loadDirectCredentials(agentDir);
 	let stopped = false;
 	// Routing needs adapter metadata at registration, but only a selected direct
@@ -62,7 +62,6 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 	// Brave is a conservative last-resort path: pace starts at 1 RPS and never claims
 	// to know the account's billing balance. Set `=0` only with explicit metered
 	// opt-in when that pacing is intentionally not wanted.
-	const braveFreeOnly = process.env.PI_SEARCH_BRAVE_FREE_ONLY !== "0";
 	const braveCapacity = new BraveQuotaTracker({ minimumIntervalMs: braveFreeOnly ? 1_000 : 0 });
 	const brave = directProvider("BRAVE_API_KEY", (apiKey) => createBraveProvider({ apiKey, capacityTracker: braveCapacity }));
 	const openai = createOpenAIProvider({ provider: "openai" });
@@ -99,9 +98,6 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 	const braveAnswersEnabled = process.env.PI_SEARCH_ENABLE_BRAVE_ANSWERS === "1";
 	const parallelResponses = directProvider("PARALLEL_API_KEY", (apiKey) => createParallelResponsesProvider({ apiKey }));
 	const braveAnswers = directProvider("BRAVE_API_KEY", (apiKey) => createBraveAnswersProvider({ apiKey }));
-	const billingPolicy = process.env.PI_SEARCH_ALLOW_METERED === "1"
-		? "allow-configured-metered"
-		: process.env.PI_SEARCH_PREFER_FREE === "1" ? "prefer-free" : "free-only";
 	// One configured registry owns both dispatch and the exposed provider hints.
 	const providers = [
 		openai, codex, gemini, xai, xaiX, anthropic, meta, createFirecrawlProvider(),

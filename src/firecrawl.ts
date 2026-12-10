@@ -44,8 +44,8 @@ export function createFirecrawlProvider(fetchImpl: SearchHttpFetch = fetch as Se
 				const source = httpSource(item.url, "firecrawl");
 				if (!source) { discarded++; continue; }
 				const excerpt = optionalString(item.description, 4000);
-				results.push({ ...source, title: optionalString(item.title, 500), provider: "firecrawl",
-					searchQuery: normalized.query, ...(excerpt === undefined ? {} : { excerpt, excerptKind: "provider-excerpt" as const }) });
+				const metadata = { ...source, title: optionalString(item.title, 500), provider: "firecrawl" as const, searchQuery: normalized.query };
+				results.push(excerpt === undefined ? metadata : { ...metadata, excerpt, excerptKind: "provider-excerpt" });
 			}
 			if (discarded && !results.length) throw malformed();
 			const warnings: SearchWarning[] = [];
