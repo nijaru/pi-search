@@ -434,7 +434,7 @@ export interface FetchRequest {
 }
 
 export type FetchOutputFormat = "markdown" | "text" | "html";
-export type FetchExtraction = "readability" | "raw" | "plain-text" | "markdown" | "document" | "pdf" | "youtube-transcript" | "fxtwitter" | "x-browser" | "x-post" | "x-article";
+export type FetchExtraction = "readability" | "raw" | "plain-text" | "markdown" | "document" | "pdf" | "youtube-transcript" | "fxtwitter" | "x-browser" | "x-post" | "x-article" | "firecrawl-local" | "firecrawl-cloud";
 
 export interface XConversationMetadata {
 	readonly pagesRead: number;

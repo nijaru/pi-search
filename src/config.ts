@@ -32,7 +32,12 @@ export async function loadConfig(agentDir: string, env: Environment) {
 		if (Buffer.byteLength(raw, "utf8") > 65_536) throw new Error("pi-search config exceeds 64 KiB");
 		let parsed: unknown;
 		try { parsed = JSON.parse(raw); } catch { throw new Error("pi-search config: invalid JSON"); }
-		const root = record(parsed, "root", ["search"]);
+		const root = record(parsed, "root", ["search", "fetch"]);
+		if (root.fetch !== undefined) {
+			const fetch = record(root.fetch, "fetch", ["firecrawlLocal", "allowRemoteExtraction"]);
+			if (fetch.firecrawlLocal !== undefined) defaults.PI_SEARCH_FIRECRAWL_LOCAL = bool(fetch.firecrawlLocal, "fetch.firecrawlLocal") ? "1" : "0";
+			if (fetch.allowRemoteExtraction !== undefined) defaults.PI_SEARCH_ALLOW_REMOTE_EXTRACTION = bool(fetch.allowRemoteExtraction, "fetch.allowRemoteExtraction") ? "1" : "0";
+		}
 		if (root.search !== undefined) {
 			const search = record(root.search, "search", ["primary", "executionModel", "fallbacks", "allowMetered", "preferFree", "braveFreeOnly"]);
 			if (search.primary !== undefined) defaults.PI_SEARCH_PROVIDER = string(search.primary, "search.primary");
@@ -51,6 +56,8 @@ export async function loadConfig(agentDir: string, env: Environment) {
 	const merged = { ...defaults, ...env };
 	return {
 		preferences: searchPreferences(merged),
+		firecrawlLocal: merged.PI_SEARCH_FIRECRAWL_LOCAL === "1",
+		allowRemoteExtraction: merged.PI_SEARCH_ALLOW_REMOTE_EXTRACTION === "1",
 		braveFreeOnly: merged.PI_SEARCH_BRAVE_FREE_ONLY !== "0",
 		billingPolicy: merged.PI_SEARCH_ALLOW_METERED === "1" ? "allow-configured-metered" as const
 			: merged.PI_SEARCH_PREFER_FREE === "1" ? "prefer-free" as const : "free-only" as const,

@@ -103,6 +103,18 @@ details retain normalized evidence; display shortening does not alter model
 URLs. Fetched content is separate from provider text and identifies its actual
 extraction path, final/original URL, timestamp, bounds, and snapshot when kept.
 
+## Alternate HTML extraction
+
+Direct fetch remains the trust boundary and default. A successful bounded public
+HTML response can use one explicitly configured Firecrawl fallback for empty,
+raw-fallback, or JavaScript-shell extraction. X, YouTube, documents, explicit
+non-Markdown formats and known access walls are excluded. Firecrawl Local is an
+owned, public-only process with cloud forwarding disabled; its browser and
+network enforcement are upstream responsibilities. Hosted extraction is separate
+opt-in and limited to ordinary queryless HTTPS URLs. Neither mode is a way to
+retry SSRF, HTTP or redirect failures. Returned content is still untrusted and
+uses the same snapshot and paging implementation.
+
 ## Fetch resource lifecycle
 
 General fetching uses direct HTTP with DNS-pinned transport, SSRF/redirect

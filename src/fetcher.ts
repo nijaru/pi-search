@@ -1,4 +1,5 @@
 import { Worker } from "node:worker_threads";
+import { extractWithFirecrawl, isAccessWall, needsHtmlExtraction, type FirecrawlExtractionOptions } from "./firecrawl-extraction";
 import type { FetchRequest, FetchedContent, FetchOutputFormat, FetchExtraction, FetchWarning, XReadMode } from "./contracts";
 import { MAX_X_REPLIES, parseXUrl, readFxTwitter, type XUrl } from "./x-public";
 import type { XBrowserReader, XBrowserSelection } from "./x-browser";
@@ -45,7 +46,7 @@ interface ExtractedContent {
 	readonly fellBackToRaw?: boolean;
 }
 
-export interface FetcherOptions {
+export interface FetcherOptions extends FirecrawlExtractionOptions {
 	/** Extension-instance owned; omitted means live-only fetching. */
 	readonly snapshots?: FetchSnapshots;
 	readonly timeoutMs?: number;
@@ -171,6 +172,49 @@ async function fetchLiveContent(
 			});
 		}
 		const documentCandidate = !pdfExpected && (isAnyDocCandidate(bytes, mimeType, normalized.url) || isAnyDocCandidate(bytes, mimeType, finalUrl));
+		// Alternate extractors are only eligible after a successful direct public HTML
+		// fetch; never bypass transport, size, access, or specialized-reader failures.
+		const canFallback = !pdfExpected && !documentCandidate && !xTarget && !parseXUrl(finalUrl) && !parseYouTubeUrl(finalUrl) &&
+			normalized.readable && normalized.format === "markdown" &&
+			(mimeType === "text/html" || mimeType === "application/xhtml+xml") &&
+			(options.firecrawlLocal === true || options.allowRemoteExtraction === true);
+		if (canFallback) {
+			const source = decodeText(bytes, contentType, mimeType);
+			let direct: ExtractedContent | undefined;
+			let directError: SafeFetchError | undefined;
+			try { direct = await extractWithDeadline(source, mimeType, normalized, controller.signal); }
+			catch (error) {
+				if (!(error instanceof SafeFetchError) || error.kind !== "extraction") throw error;
+				directError = error;
+			}
+			const title = source.match(/<title[^>]*>([^<]*)<\/title\s*>/i)?.[1] ?? "";
+			const accessWall = isAccessWall(title) || isAccessWall(direct?.content ?? "");
+			const remainingBytes = responseByteLimit - bytes.byteLength;
+			const remainingMs = deadline - performance.now();
+			const remoteTarget = new URL(finalUrl);
+			const permitted = options.firecrawlLocal === true ||
+				(remoteTarget.protocol === "https:" && !remoteTarget.search && !remoteTarget.hash && !remoteTarget.port);
+			if (!accessWall && permitted && remainingBytes > 0 && remainingMs > 0 &&
+				(!direct || needsHtmlExtraction(direct.content, direct.fellBackToRaw === true))) {
+				try {
+					const alternative = await extractWithFirecrawl(finalUrl, options, remainingBytes, remainingMs, controller.signal);
+					return completed(finishContent({ content: alternative.content, outputFormat: "markdown", extraction: alternative.extraction, title: alternative.title }, normalized, {
+						url: alternative.url, status: alternative.status, redirectCount, bytesRead: bytes.byteLength + alternative.bytesRead,
+					}, options.now, [{ code: "partial", message: "Direct extraction was incomplete. Alternate extraction reports its own final URL; byte and redirect counts exclude its internal page loads." }]));
+				} catch (error) {
+					const interrupted = interruption(error);
+					if (interrupted) throw interrupted;
+					if (error instanceof SafeFetchError && error.kind === "ssrf") throw error;
+					if (!direct) throw directError ?? error;
+					return completed(finishContent(direct, normalized, { url: finalUrl, contentType, status: response.status, redirectCount, bytesRead: bytes.byteLength }, options.now,
+						[{ code: "partial", message: "Optional Firecrawl extraction failed; returning the original direct extraction." }]));
+				}
+			}
+			if (!direct) throw directError ?? new SafeFetchError({ kind: "extraction", message: "Readable extraction failed" });
+			return completed(finishContent(direct, normalized, { url: finalUrl, contentType, status: response.status, redirectCount, bytesRead: bytes.byteLength }, options.now,
+				accessWall || needsHtmlExtraction(direct.content, direct.fellBackToRaw === true)
+					? [{ code: "partial", message: "Direct extraction may be incomplete; alternate extraction was not eligible." }] : []));
+		}
 		// AnyDoc has no page-range option; preserve explicit maxPages through the bounded PDF path.
 		const extracted = pdfExpected
 			? normalized.maxPages === undefined

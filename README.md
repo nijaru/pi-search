@@ -140,6 +140,34 @@ existing routing settings. Explicit environment settings override the file.
 Credentials remain separate; do not put secrets in this file. Reload Pi after
 changes.
 
+### Optional HTML extraction fallback
+
+Direct, bounded extraction remains the default. To try Firecrawl Local for
+HTML that yields no readable article, raw fallback, or a small JavaScript shell,
+install the upstream `firecrawl-local` binary and add:
+
+```json
+{"fetch":{"firecrawlLocal":true}}
+```
+
+On macOS/Linux, the extension owns the subprocess, uses `--public-only` and
+`FIRECRAWL_CLOUD=off`, and bounds its output and lifetime. Firecrawl Local
+controls its own network and browser isolation; it does not use pi-search's
+DNS-pinned transport. No existing browser session is shared. If you instead
+choose `{"fetch":{"allowRemoteExtraction":true}}`, eligible HTTPS page URLs
+without queries or custom ports may be sent to Firecrawl's hosted keyless API.
+This discloses the URL and consumes hosted quota. Neither option is enabled by
+default; if both are set, local takes precedence without automatic cloud
+escalation after local errors. The corresponding environment overrides are
+`PI_SEARCH_FIRECRAWL_LOCAL=1` and `PI_SEARCH_ALLOW_REMOTE_EXTRACTION=1`.
+
+Alternate extraction is Markdown-only, after a successful public HTML fetch.
+It does not override explicit raw/text/HTML requests, X/YouTube readers,
+documents, blocked redirects, transport errors, or detected access walls.
+The output identifies the extractor and final URL, with the same snapshot
+and output limits as ordinary fetch. Internal browser requests are not
+included in the direct transport byte and redirect counts.
+
 Direct-provider keys can come from environment variables or from shell
 commands in the optional user-only file
 `~/.pi/agent/pi-search/credentials.json` (under `getAgentDir()` when

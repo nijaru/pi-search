@@ -27,7 +27,7 @@ import { createProviderError } from "./errors";
 /** Register the evidence tools and their extension-instance resources. */
 export default async function (pi: ExtensionAPI): Promise<void> {
 	const agentDir = getAgentDir();
-	const { preferences, braveFreeOnly, billingPolicy } = await loadConfig(agentDir, process.env);
+	const { preferences, braveFreeOnly, billingPolicy, firecrawlLocal, allowRemoteExtraction } = await loadConfig(agentDir, process.env);
 	const credentials = await loadDirectCredentials(agentDir);
 	let stopped = false;
 	// Routing needs adapter metadata at registration, but only a selected direct
@@ -107,7 +107,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 	const availableHints = SEARCH_PROVIDER_HINT_IDS.filter(id => providers.some(provider => provider.id === id));
 	const xBrowser = new XBrowserAccess(join(agentDir, "pi-search", "x"));
 	const snapshots = createFetchSnapshots();
-	const fetcherOptions = { xBrowser, snapshots };
+	const fetcherOptions = { xBrowser, snapshots, firecrawlLocal, allowRemoteExtraction };
 	registerWebSearch(pi, route, { availableProviderHints: availableHints, fetcherOptions });
 	registerWebFetch(pi, fetcherOptions);
 	pi.on("session_shutdown", async () => {
