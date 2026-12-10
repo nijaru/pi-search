@@ -52,9 +52,9 @@ or same-provider retry is added. Every executed attempt is visible.
 | Gemini, xAI web/X, Anthropic, Meta | Matching active provider; otherwise admitted native fallback | Pi model registry |
 | Firecrawl Keyless | First ordinary-web alternative; no account billing, quota-limited | None; fixed hosted REST endpoint |
 | Exa, DeepSeek | Dedicated metered alternatives | `EXA_API_KEY`, `DEEPSEEK_API_KEY` |
-| Brave | Paced/quota-aware alternative; first alternative in prefer-free mode | `BRAVE_API_KEY` |
+| Brave | Paced/quota-aware alternative; follows Firecrawl in prefer-free mode | `BRAVE_API_KEY` |
 | Parallel Search | Dedicated metered alternative after Brave | `PARALLEL_API_KEY` |
-| Cloudflare gateway | Dedicated metered alternative after Parallel; requires explicit upstream | Account ID and `CLOUDFLARE_API_TOKEN` |
+| Cloudflare gateway | Explicit-only metered gateway; requires explicit upstream | Account ID and `CLOUDFLARE_API_TOKEN` |
 | Official X recent search | Admitted alternative only for social requests | `X_API_BEARER_TOKEN` |
 
 Anthropic subscription request identity is unsupported and rejected before
@@ -111,7 +111,7 @@ upstream, and preserves upstream provenance in results and tool output.
 [Advertised list prices](https://developers.cloudflare.com/web-search/providers/)
 per 1,000 requests are Ceramic $0.25, Exa $7, and Linkup $5. Gateway credits
 have no advertised markup; BYOK billing follows the upstream agreement.
-Actual billed cost is not inferred, so estimated batch spending thresholds are rejected when no per-request estimate is available.
+Actual billed cost is not inferred.
 An explicit BYOK alias prevents missing-key fallback to credits.
 
 Keep direct Exa as the direct-search default: it has richer filtering than the

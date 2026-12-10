@@ -55,7 +55,7 @@ Pi owns multi-query orchestration.
   commit keys, cookies, or personal search history.
 - Prefer direct HTTP and lightweight extraction before adding heavyweight
   browser or crawling dependencies.
-- General fetching stays direct and local. X post/Article URLs are the reviewed
+- General fetching defaults to direct and local. Firecrawl HTML extraction is user-opt-in only: use public-only Local with cloud forwarding disabled, or explicitly enabled queryless HTTPS hosted extraction after successful bounded direct retrieval. Never escalate security or access failures. X post/Article URLs are the reviewed
   exception: free FxTwitter is the disclosed, zero-configuration public default;
   do not prompt for every request. `/search-x direct` persistently opts out.
   Authorized browser reads take priority only after `/search-x connect`, reuse

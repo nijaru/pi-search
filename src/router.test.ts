@@ -181,7 +181,7 @@ describe("search backend policy", () => {
 	it("includes dedicated retrieval and authenticated native fallbacks, but not unsolicited X search", () => {
 		const providers = [provider("cloudflare"), provider("parallel"), provider("x"), gemini];
 		const route = createSearchRouter({ providers, billingPolicy: "allow-configured-metered" });
-		expect(route({ query: "q" }, context()).providers.map(p => p.id)).toEqual(["parallel", "cloudflare", "gemini"]);
+		expect(route({ query: "q" }, context()).providers.map(p => p.id)).toEqual(["parallel", "gemini"]);
 		for (const adapter of providers) expect(route({ query: "q", providerHint: adapter.id }, context()).providers[0].id).toBe(adapter.id);
 	});
 	it("keeps the native override active-only without fallback", () => {

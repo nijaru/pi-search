@@ -131,8 +131,8 @@ export function createSearchRouter(options: SearchRouterOptions): SearchProvider
 		// Dedicated retrieval precedes cross-provider model calls. Subscription
 		// quota is unknown, so off-provider native calls also require admission.
 		const direct: SearchProviderHintId[] = policy === "free-only" ? ["firecrawl", "brave"]
-			: policy === "prefer-free" ? ["firecrawl", "brave", "exa", "deepseek", "parallel", "cloudflare"]
-			: ["firecrawl", "exa", "deepseek", "brave", "parallel", "cloudflare"];
+			: policy === "prefer-free" ? ["firecrawl", "brave", "exa", "deepseek", "parallel"]
+			: ["firecrawl", "exa", "deepseek", "brave", "parallel"];
 		const defaults: SearchProviderHintId[] = [
 			...direct,
 			...(policy === "free-only" ? [] : [

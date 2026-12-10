@@ -47,7 +47,7 @@ async function localScrape(url: string, maxBytes: number, timeoutMs: number, sig
 		const terminate = (error: SafeFetchError) => {
 			failure ??= error;
 			if (child.pid !== undefined) {
-				try { process.kill(-child.pid, "SIGKILL"); } catch { child.kill("SIGKILL"); }
+				try { process.kill(-child.pid, "SIGKILL"); } catch { try { child.kill("SIGKILL"); } catch { /* Already exited. */ } }
 			}
 		};
 		const onAbort = () => terminate(new SafeFetchError({ kind: "canceled", message: "Fetch canceled" }));

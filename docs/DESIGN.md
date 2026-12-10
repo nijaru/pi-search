@@ -103,6 +103,8 @@ details retain normalized evidence; display shortening does not alter model
 URLs. Fetched content is separate from provider text and identifies its actual
 extraction path, final/original URL, timestamp, bounds, and snapshot when kept.
 
+Provider assembly and credential lifecycle are owned by `src/provider-registry.ts`; Pi tool registration and session shutdown stay in `src/index.ts`.
+
 ## Alternate HTML extraction
 
 Direct fetch remains the trust boundary and default. A successful bounded public

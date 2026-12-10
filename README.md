@@ -73,7 +73,7 @@ no fan-out. Timeouts, network failures, malformed responses, cancellation, and
 failures carrying reported usage do not trigger another provider.
 
 The default alternatives start with [Firecrawl Keyless](https://github.com/firecrawl/firecrawl), then dedicated retrieval: Exa, DeepSeek, Brave,
-Parallel, Cloudflare; then Codex, OpenAI, Gemini, xAI, Anthropic, Meta. Social
+Parallel; then Codex, OpenAI, Gemini, xAI, Anthropic, Meta. Cloudflare is explicit-only. Social
 requests also admit official X search and use xAI X rather than web search.
 Only configured, compatible backends participate. Dedicated answer-synthesis adapters are removed; Pi owns synthesis.
 
@@ -185,8 +185,8 @@ The file must be a flat object whose only supported names are `BRAVE_API_KEY`,
 `EXA_API_KEY`, `DEEPSEEK_API_KEY`, `PARALLEL_API_KEY`, `X_API_BEARER_TOKEN`, and
 `CLOUDFLARE_API_TOKEN`. Values must be nonempty `!<shell command>` references,
 not plaintext keys. Do not embed secrets in the commands either.
-`CLOUDFLARE_ACCOUNT_ID` and all billing/enable settings remain environment
-variables; credentials alone do not enable spending or opt-in providers.
+`CLOUDFLARE_ACCOUNT_ID` and gateway settings remain environment variables;
+credentials alone do not enable spending or opt-in providers.
 
 **Treat this file as executable code.** Keep it writable only by your user and
 review its commands. No project credentials file is loaded. Commands run with
@@ -269,9 +269,8 @@ then use `web_fetch` after selecting a source.
 
 ### Cloudflare Web Search
 
-Cloudflare routes search through Ceramic, Exa, or Linkup. Once configured, it
-can serve as a dedicated metered fallback after Parallel. It can also be named
-as a primary, allowlist entry, or per-call override:
+Cloudflare routes search through Ceramic, Exa, or Linkup. Once configured, it is available as an explicit primary, allowlist entry,
+or per-call override. It is not an automatic default alternative:
 
 ```bash
 export CLOUDFLARE_ACCOUNT_ID=...

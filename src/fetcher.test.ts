@@ -122,6 +122,30 @@ describe("direct content fetch", () => {
 		).rejects.toMatchObject({ kind: "extraction" });
 	});
 
+	it("only uses opt-in cloud extraction for eligible public HTML and preserves provenance", async () => {
+		const originalFetch = globalThis.fetch;
+		let calls = 0;
+		const shell = "<html><head><title>Shell</title></head><body><script>document.write('dynamic')</script></body></html>";
+		globalThis.fetch = (async (url, init) => {
+			calls++;
+			expect(String(url)).toBe("https://api.firecrawl.dev/v2/scrape");
+			expect(init?.redirect).toBe("error");
+			expect(new Headers(init?.headers).has("authorization")).toBe(false);
+			return new Response(JSON.stringify({ success: true, data: { markdown: "# Rendered evidence", metadata: { url: baseRequest.url, statusCode: 200, title: "Rendered" } } }));
+		}) as typeof fetch;
+		try {
+			const options = { lookup: publicLookup, transport: transportFor(shell) };
+			await fetchContent(baseRequest, undefined, options);
+			await fetchContent({ url: baseRequest.url + "?token=secret" }, undefined, { ...options, allowRemoteExtraction: true });
+			await fetchContent(baseRequest, undefined, { ...options, allowRemoteExtraction: true, transport: transportFor("<html><head><title>Access denied</title></head><body><script></script></body></html>") });
+			await expect(fetchContent(baseRequest, undefined, { ...options, allowRemoteExtraction: true, transport: transportFor(shell, "text/html", { status: 403 }) })).rejects.toMatchObject({ kind: "http" });
+			expect(calls).toBe(0);
+			const result = await fetchContent(baseRequest, undefined, { ...options, allowRemoteExtraction: true });
+			expect(calls).toBe(1);
+			expect(result).toMatchObject({ extraction: "firecrawl-cloud", content: "# Rendered evidence", url: baseRequest.url, title: "Rendered", contentTrust: "untrusted" });
+		} finally { globalThis.fetch = originalFetch; }
+	});
+
 	it("rejects a mislabeled PDF after reading its invalid signature and closes the body", async () => {
 		let read = false, closed = false;
 		const invalidPdf: ResponseBody = {
