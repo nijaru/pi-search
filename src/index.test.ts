@@ -450,6 +450,36 @@ describe("extension registration", () => {
 		expect(result.details).toMatchObject({ provider: "firecrawl", attemptedProviders: ["firecrawl"], results: [{ url: "https://example.com/", excerpt: "Evidence", excerptKind: "provider-excerpt" }] });
 	});
 
+	it("uses domain-filtered keyless search and moves on from an explicit quota refusal without retrying", async () => {
+		process.env.EXA_API_KEY = "test-key";
+		process.env.PI_SEARCH_FALLBACK_PROVIDERS = "firecrawl,exa";
+		let firecrawlCalls = 0;
+		let exaCalls = 0;
+		globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
+			if (String(url) === "https://api.firecrawl.dev/v2/search") {
+				firecrawlCalls++;
+				expect(JSON.parse(String(init?.body))).toMatchObject({ query: "q", includeDomains: ["example.com"] });
+				if (firecrawlCalls === 1) return Response.json({ success: true, data: { web: [{ url: "https://example.com/", title: "Evidence" }, { url: "https://elsewhere.test/" }] } });
+				return new Response("quota", { status: 402, headers: { "retry-after": "120" } });
+			}
+			exaCalls++;
+			return Response.json({ results: [{ url: "https://example.com/", highlights: ["Evidence"] }] });
+		}) as unknown as typeof fetch;
+		const { tools } = await register();
+		const search = tools.get("web_search")!;
+		const ctx = { modelRegistry: { getAvailable: () => [] } } as never;
+		const request = { query: "q", domains: { include: ["example.com"] } };
+		const first = await search.execute("first", request, undefined, undefined, ctx);
+		expect(first.details).toMatchObject({ provider: "firecrawl", results: [{ url: "https://example.com/" }] });
+		expect(first.details?.results).toHaveLength(1);
+		for (const call of ["quota", "cooldown"]) {
+			const result = await search.execute(call, request, undefined, undefined, ctx);
+			expect(result.details).toMatchObject({ provider: "exa", attemptedProviders: ["firecrawl", "exa"] });
+		}
+		expect(firecrawlCalls).toBe(2);
+		expect(exaCalls).toBe(2);
+	});
+
 	it("rejects invalid or unavailable installation preferences before registering tools", async () => {
 		for (const [name, value] of [["PI_SEARCH_PROVIDER", "unknown"], ["PI_SEARCH_PROVIDER", "exa"], ["PI_SEARCH_FALLBACK_PROVIDERS", "unknown"], ["PI_SEARCH_MODEL", "unqualified"]]) {
 			process.env[name] = value;
