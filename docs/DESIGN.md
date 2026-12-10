@@ -110,7 +110,7 @@ Provider assembly and credential lifecycle are owned by `src/provider-registry.t
 
 ## Alternate HTML extraction
 
-Direct fetch remains the trust boundary and default. A successful bounded public
+Direct fetch remains the trust boundary and default. Detected access walls and incomplete readable HTML are labeled even without alternate extraction. A successful bounded public
 HTML response can use one explicitly configured Firecrawl fallback for empty,
 raw-fallback, or JavaScript-shell extraction. X, YouTube, documents, explicit
 non-Markdown formats and known access walls are excluded. Firecrawl Local is an

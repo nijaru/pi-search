@@ -122,6 +122,12 @@ describe("direct content fetch", () => {
 		).rejects.toMatchObject({ kind: "extraction" });
 	});
 
+	it("labels successful HTTP access-wall content even without alternate extraction", async () => {
+		const result = await fetchContent(baseRequest, undefined, { lookup: publicLookup,
+			transport: transportFor("<html><head><title>Access denied</title></head><body><p>Verify that you are human.</p></body></html>") });
+		expect(result.warnings).toContainEqual({ code: "partial", message: "Direct HTML appears to be an access wall rather than source evidence." });
+	});
+
 	it("only uses opt-in cloud extraction for eligible public HTML and preserves provenance", async () => {
 		const originalFetch = globalThis.fetch;
 		let calls = 0;

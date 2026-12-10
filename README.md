@@ -142,7 +142,7 @@ changes.
 
 ### Optional HTML extraction fallback
 
-Direct, bounded extraction remains the default. To try Firecrawl Local for
+Direct, bounded extraction remains the default and labels detected access walls or incomplete readable HTML. To try Firecrawl Local for
 HTML that yields no readable article, raw fallback, or a small JavaScript shell,
 install the upstream `firecrawl-local` binary and add:
 

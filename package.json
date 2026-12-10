@@ -30,6 +30,7 @@
   "files": [
     "src",
     "!src/**/*.test.ts",
+    "!src/fixtures",
     "README.md",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md"
