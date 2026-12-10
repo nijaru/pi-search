@@ -605,8 +605,6 @@ export type ProviderId =
 	| "deepseek"
 	| "cloudflare"
 	| "parallel"
-	| "parallel-responses"
-	| "brave-answers"
 	| "x"
 	| "xai"
 	| "xai-x"
@@ -625,8 +623,6 @@ export const SEARCH_PROVIDER_HINT_IDS = [
 	"deepseek",
 	"cloudflare",
 	"parallel",
-	"parallel-responses",
-	"brave-answers",
 	"x",
 	"xai",
 	"xai-x",

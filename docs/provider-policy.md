@@ -56,7 +56,6 @@ or same-provider retry is added. Every executed attempt is visible.
 | Parallel Search | Dedicated metered alternative after Brave | `PARALLEL_API_KEY` |
 | Cloudflare gateway | Dedicated metered alternative after Parallel; requires explicit upstream | Account ID and `CLOUDFLARE_API_TOKEN` |
 | Official X recent search | Admitted alternative only for social requests | `X_API_BEARER_TOKEN` |
-| Parallel Responses, Brave Answers | Explicit primary/allowlist/per-call only; enable gates required | Underlying provider key |
 
 Anthropic subscription request identity is unsupported and rejected before
 native dispatch; automatic routing can continue safely. An auth-token exchange
@@ -223,19 +222,6 @@ credential-gated smoke case.
 | Mistral web search | Responses-adjacent grounding for Mistral models | Agents/Conversations API shape differs from the non-streaming grounding flow; needs a dedicated adapter and fixture audit |
 | Tavily | Simple API, raw content option, predictable credits | Overlaps Brave/Exa/Perplexity and has no dedicated X path |
 | Z.AI / Claude bridge / DuckDuckGo | Possible native or keyless coverage | Current provenance, auth, or scraping contracts are not strong enough for the core |
-
-### Synthesis providers (opt-in only, not enabled by default)
-
-Both adapters are implemented and ship disabled. Their enable gates admit
-registration; credentials are still required at execution. They require a named
-primary/allowlist or `advanced.provider` and never enter auto discovery or the
-`native` alias. Default search still returns evidence only; these backends may
-perform billed synthesis internally even when the answer is not returned.
-
-| Provider | Position and rationale |
-| --- | --- |
-| Parallel Responses (`parallel-responses`) | Implemented behind `PI_SEARCH_ENABLE_PARALLEL_RESPONSES=1`. Maps `searchContextSize` onto the reasoning tier (low/medium/high, default medium; $10–$250 per 1K). Grounded answers arrive as `url_citation` annotations with character spans; results are the cited sources. Not enabled by default: the calling agent already has cheap evidence search (native grounding plus Exa/Brave/Parallel) and `web_fetch`, and synthesizes answers from inspectable evidence at model cost. |
-| Brave Answers (`brave-answers`) | Implemented behind `PI_SEARCH_ENABLE_BRAVE_ANSWERS=1`. Streaming chat-completions with inline citation tags; usage costs are parsed from the `<usage>` tag so per-call cost is reported. Metered $4 per 1K plus $5 per 1M tokens, billed separately from the `BRAVE_API_KEY` free-mode admission that governs Brave search. Requires a Brave plan that includes AI Answers — a Free plan key returns `OPTION_NOT_IN_PLAN` on every request, and the adapter surfaces that detail from Brave's `ErrorResponse`. Research mode is deliberately not exposed in v1: the agent's own `web_research` orchestration covers multi-step depth. |
 
 Evaluate new providers against a specific gap, such as hard path filtering or
 self-hosted retrieval. A general provider returning `x.com` links is not a

@@ -2,9 +2,7 @@ import { expect, test } from "bun:test";
 import type { Provider, ProviderContext, SearchResponse } from "./contracts";
 import { AnthropicProvider } from "./anthropic";
 import { createBraveProvider } from "./brave";
-import { createBraveAnswersProvider } from "./brave-answers";
 import { CodexProvider } from "./codex";
-import { createParallelResponsesProvider } from "./parallel-responses";
 import { createWebSearchTool } from "./search-tool";
 import { createWebResearchTool } from "./research-tool";
 import { createSearchRouter } from "./router";
@@ -18,8 +16,6 @@ const evidence: SearchResponse = {
 const adapter = (search: Provider["search"]): Provider => ({
 	id: "exa", capabilities: { domainFilter: true }, profile: { auth: "none", costModel: "unknown" }, search,
 });
-const cited = { choices: [{ delta: { content: 'Answer.<citation>{"url":"https://example.com/"}</citation>' } }] };
-const stream = (events: unknown[], done = true) => new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join("") + (done ? "data: [DONE]\n\n" : ""));
 const json = (value: unknown) => new Response(JSON.stringify(value));
 const context: ProviderContext = {
 	model: { id: "test", provider: "anthropic", api: "anthropic-messages", baseUrl: "https://api.anthropic.com/v1" },
@@ -31,7 +27,7 @@ test("Brave credentials never follow cross-origin redirects", async () => {
 	const target = Bun.serve({ port: 0, fetch(request) { leaked ||= request.headers.has("x-subscription-token"); return json({ web: { results: [] } }); } });
 	const redirect = Bun.serve({ port: 0, fetch() { return Response.redirect(String(target.url)); } });
 	try {
-		for (const provider of [createBraveProvider({ apiKey: "dummy", endpoint: String(redirect.url) }), createBraveAnswersProvider({ apiKey: "dummy", endpoint: String(redirect.url) })]) {
+		for (const provider of [createBraveProvider({ apiKey: "dummy", endpoint: String(redirect.url) })]) {
 			await expect(provider.search({ query: "q" }, signal, {})).rejects.toMatchObject({ kind: "network" });
 		}
 		expect(leaked).toBe(false);
@@ -108,14 +104,3 @@ test("configured Anthropic search respects its domain-filter combination", () =>
 	expect(createSearchRouter({ providers, billingPolicy: "allow-configured-metered" })(request, ctx).providers[0].id).toBe("exa");
 });
 
-test.each(["failed", "incomplete", undefined])("Parallel requires terminal success: %s", async status => {
-	const provider = createParallelResponsesProvider({ apiKey: "test", fetchImpl: async () => json({ status, output: [{ type: "message", content: [{ type: "output_text", text: "Answer", annotations: [{ type: "url_citation", url: "https://example.com/" }] }] }] }) });
-	await expect(provider.search({ query: "q" }, signal, {})).rejects.toBeInstanceOf(Error);
-});
-
-test("Brave rejects incomplete and error-bearing streams", async () => {
-	for (const response of [stream([cited], false), stream([cited, { error: { message: "failed" } }])]) {
-		const provider = createBraveAnswersProvider({ apiKey: "test", fetchImpl: async () => response });
-		await expect(provider.search({ query: "q" }, signal, {})).rejects.toBeInstanceOf(Error);
-	}
-});

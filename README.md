@@ -75,8 +75,7 @@ failures carrying reported usage do not trigger another provider.
 The default alternatives start with [Firecrawl Keyless](https://github.com/firecrawl/firecrawl), then dedicated retrieval: Exa, DeepSeek, Brave,
 Parallel, Cloudflare; then Codex, OpenAI, Gemini, xAI, Anthropic, Meta. Social
 requests also admit official X search and use xAI X rather than web search.
-Only configured, compatible backends participate. Answer-synthesis adapters
-never enter the default list.
+Only configured, compatible backends participate. Dedicated answer-synthesis adapters are removed; Pi owns synthesis.
 
 Off-provider metered or unknown-cost alternatives require
 `PI_SEARCH_ALLOW_METERED=1` or `PI_SEARCH_PREFER_FREE=1`. Without either,
@@ -174,7 +173,7 @@ commands must not require terminal input.
 **Credential lifecycle (`0.0.10`+):** Startup validates the file without
 executing commands. Direct-provider hints use
 nonempty env keys or validated command references to determine configuration;
-answer-provider enable gates are unchanged.
+Firecrawl keyless has no credential.
 Each command runs on its key's first use, at most once per extension instance;
 concurrent calls and providers using the same key share its result. Unused keys,
 fetch-only sessions, and `/search-x` commands do not run credential commands.
@@ -226,13 +225,6 @@ export X_API_BEARER_TOKEN=...         # explicit official X API search
 # export PI_SEARCH_BRAVE_FREE_ONLY=0
 # export PI_SEARCH_ALLOW_METERED=1
 
-# Opt-in answer-synthesis providers (disabled by default; explicit provider
-# selection only -- never chosen by auto or the native alias):
-# export PI_SEARCH_ENABLE_PARALLEL_RESPONSES=1   # also needs PARALLEL_API_KEY
-# export PI_SEARCH_ENABLE_BRAVE_ANSWERS=1       # also needs BRAVE_API_KEY on a plan with AI Answers
-# Parallel Responses is metered per reasoning effort ($10-$250/1K requests);
-# Brave Answers is $4/1K requests plus $5/1M tokens, billed separately
-# from Brave search's free-mode admission.
 ```
 
 Native-provider credentials come from Pi's model-registry authentication

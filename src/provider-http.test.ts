@@ -5,7 +5,7 @@ test.each([[400, "badRequest", false], [401, "auth", false], [429, "rateLimit", 
 	let closed = false;
 	let calls = 0;
 	await expect(postJson({
-		provider: "parallel-responses", url: "https://example.test", headers: { authorization: "Bearer dummy" }, signal: new AbortController().signal,
+		provider: "parallel", url: "https://example.test", headers: { authorization: "Bearer dummy" }, signal: new AbortController().signal,
 		fetchImpl: async (_url, init) => {
 			calls++;
 			expect(init?.redirect).toBe("error");

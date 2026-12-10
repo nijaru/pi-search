@@ -8,7 +8,6 @@ import type { WebSearchTool } from "./search-tool";
 const envNames = [
 	"PI_CODING_AGENT_DIR", "BRAVE_API_KEY", "EXA_API_KEY", "DEEPSEEK_API_KEY", "PARALLEL_API_KEY",
 	"X_API_BEARER_TOKEN", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "PI_SEARCH_CLOUDFLARE_PROVIDER",
-	"PI_SEARCH_ENABLE_BRAVE_ANSWERS", "PI_SEARCH_ENABLE_PARALLEL_RESPONSES",
 	"PI_SEARCH_ALLOW_METERED", "PI_SEARCH_PREFER_FREE", "PI_SEARCH_BRAVE_FREE_ONLY",
 	"PI_SEARCH_CLOUDFLARE_GATEWAY_ID", "PI_SEARCH_CLOUDFLARE_BYOK_ALIAS",
 	"PI_SEARCH_PROVIDER", "PI_SEARCH_MODEL", "PI_SEARCH_FALLBACK_PROVIDERS", "PI_SEARCH_ENABLE_RESEARCH",
@@ -103,13 +102,13 @@ describe("extension registration", () => {
 		for (const enabled of [false, true]) {
 			process.env.CLOUDFLARE_ACCOUNT_ID = "test-account";
 			process.env.PI_SEARCH_CLOUDFLARE_PROVIDER = enabled ? "exa" : "";
-			process.env.PI_SEARCH_ENABLE_BRAVE_ANSWERS = enabled ? "1" : "0";
-			process.env.PI_SEARCH_ENABLE_PARALLEL_RESPONSES = enabled ? "1" : "0";
 			const { enums } = await register();
 			expect(enums).toHaveLength(2);
 			for (const values of enums) {
 				for (const provider of ["brave", "exa", "deepseek", "parallel", "x"]) expect(values).toContain(provider);
-				for (const provider of ["cloudflare", "brave-answers", "parallel-responses"]) expect(values.includes(provider)).toBe(enabled);
+				expect(values.includes("cloudflare")).toBe(enabled);
+				expect(values).not.toContain("brave-answers");
+				expect(values).not.toContain("parallel-responses");
 			}
 			for (const name of ["BRAVE_API_KEY", "EXA_API_KEY", "DEEPSEEK_API_KEY", "PARALLEL_API_KEY", "X_API_BEARER_TOKEN", "CLOUDFLARE_API_TOKEN"]) {
 				expect(process.env[name]).toBeUndefined();

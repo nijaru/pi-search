@@ -4,7 +4,6 @@ import { XBrowserAccess, type XBrowserName } from "./x-browser";
 import { SafeFetchError } from "./fetch-errors";
 import { createAnthropicProvider } from "./anthropic";
 import { createBraveProvider, BraveQuotaTracker } from "./brave";
-import { createBraveAnswersProvider } from "./brave-answers";
 import { createCodexProvider } from "./codex";
 import { createDeepSeekProvider } from "./deepseek";
 import { createFirecrawlProvider } from "./firecrawl";
@@ -15,7 +14,6 @@ import { registerWebFetch } from "./fetch-tool";
 import { createFetchSnapshots } from "./fetch-snapshots";
 import { createOpenAIProvider } from "./openai";
 import { createParallelProvider } from "./parallel";
-import { createParallelResponsesProvider } from "./parallel-responses";
 import { createMetaProvider } from "./meta";
 import { createSearchRouter } from "./router";
 import { createXProvider } from "./x";
@@ -90,14 +88,6 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 	})) : undefined;
 	const parallel = directProvider("PARALLEL_API_KEY", (apiKey) => createParallelProvider({ apiKey }));
 	const x = directProvider("X_API_BEARER_TOKEN", (bearerToken) => createXProvider({ bearerToken }));
-	// Opt-in answer-synthesis providers: the enable gate alone controls
-	// registration so each failure names its actual missing piece. A gate
-	// without a key dispatches to the adapter, which reports the missing key;
-	// a key without the gate never registers the provider at all.
-	const parallelResponsesEnabled = process.env.PI_SEARCH_ENABLE_PARALLEL_RESPONSES === "1";
-	const braveAnswersEnabled = process.env.PI_SEARCH_ENABLE_BRAVE_ANSWERS === "1";
-	const parallelResponses = directProvider("PARALLEL_API_KEY", (apiKey) => createParallelResponsesProvider({ apiKey }));
-	const braveAnswers = directProvider("BRAVE_API_KEY", (apiKey) => createBraveAnswersProvider({ apiKey }));
 	// One configured registry owns both dispatch and the exposed provider hints.
 	const providers = [
 		openai, codex, gemini, xai, xaiX, anthropic, meta, createFirecrawlProvider(),
@@ -107,8 +97,6 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 		...(cloudflare === undefined ? [] : [cloudflare]),
 		...(credentials.has("PARALLEL_API_KEY") ? [parallel] : []),
 		...(credentials.has("X_API_BEARER_TOKEN") ? [x] : []),
-		...(parallelResponsesEnabled ? [parallelResponses] : []),
-		...(braveAnswersEnabled ? [braveAnswers] : []),
 	];
 	const route = createSearchRouter({
 		providers,

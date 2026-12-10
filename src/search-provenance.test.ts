@@ -2,7 +2,6 @@ import { describe, expect, it } from "bun:test";
 import type { ProviderContext, ProviderModel } from "./contracts";
 import { createAnthropicProvider } from "./anthropic";
 import { createBraveProvider } from "./brave";
-import { createBraveAnswersProvider } from "./brave-answers";
 import { createCloudflareProvider } from "./cloudflare";
 import { CodexProvider } from "./codex";
 import { createDeepSeekProvider } from "./deepseek";
@@ -11,7 +10,6 @@ import { createGeminiProvider } from "./gemini";
 import { createMetaProvider } from "./meta";
 import { createOpenAIProvider } from "./openai";
 import { createParallelProvider } from "./parallel";
-import { createParallelResponsesProvider } from "./parallel-responses";
 import { executeSearch } from "./search";
 import { createXProvider } from "./x";
 import { createXAIProvider } from "./xai";
@@ -128,16 +126,6 @@ describe("adapter evidence provenance through executeSearch", () => {
 		expect(response.answer).toBeUndefined();
 	});
 
-	it("does not claim Brave answer-tag snippets are fetched or verbatim page content", async () => {
-		const tagged = `${answer}<citation>${JSON.stringify({ url, snippet: "Citation text" })}</citation>`;
-		const provider = createBraveAnswersProvider({ apiKey: "test", fetchImpl: async () => new Response(
-			`data: ${JSON.stringify({ choices: [{ delta: { content: tagged } }] })}\n\ndata: [DONE]\n\n`,
-		) });
-		const response = await executeSearch(provider, { query, answerMode: "auto" });
-		expect(response.results[0]).toMatchObject({ url, excerpt: "Citation text", excerptKind: "provider-text" });
-		expect(response.answer).toMatchObject({ text: answer, citations: [{ url }] });
-	});
-
 	it("preserves Gemini answer formatting and converts original part byte offsets to answer indices", async () => {
 		const first = "https://example.com/intro";
 		const invalid = "https://example.com/invalid-range";
@@ -163,7 +151,7 @@ describe("adapter evidence provenance through executeSearch", () => {
 		expect(evidence.results).toEqual(response.results);
 	});
 
-	it.each(["gemini", "xai", "xai-x", "parallel-responses"] as const)("does not turn %s grounding text into a page excerpt", async (id) => {
+	it.each(["gemini", "xai", "xai-x"] as const)("does not turn %s grounding text into a page excerpt", async (id) => {
 		let provider;
 		let executionContext: ProviderContext = {};
 		if (id === "gemini") {
@@ -171,8 +159,6 @@ describe("adapter evidence provenance through executeSearch", () => {
 				groundingChunks: [{ web: { uri: url } }], groundingSupports: [{ groundingChunkIndices: [0], segment: { text: answer } }],
 			} }] }) });
 			executionContext = context("google", "google-generative-ai");
-		} else if (id === "parallel-responses") {
-			provider = createParallelResponsesProvider({ apiKey: "test", fetchImpl: fetchJson(responsesPayload) });
 		} else {
 			provider = createXAIProvider({ tool: id === "xai-x" ? "x_search" : "web_search", fetchImpl: fetchJson(responsesPayload) });
 			executionContext = context("xai", "openai-responses");
