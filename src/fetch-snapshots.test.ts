@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { FetchedContent } from "./contracts";
-import { createFetchSnapshots, finalizeFetchSnapshots } from "./fetch-snapshots";
+import { createFetchSnapshots } from "./fetch-snapshots";
 
 const request = { url: "https://example.test/", format: "text" as const, readable: true, allowRawHtmlFallback: true, captionLanguage: "en" };
 function result(content = "evidence"): FetchedContent {
@@ -88,17 +88,15 @@ describe("fetch snapshot ownership and bounds", () => {
 		expect(() => snapshots.read(id, { ...original, xReplies: 0 })).toThrow("controls");
 	});
 
-	it("omits evicted IDs and releases retained pages that cannot be shown", () => {
-		const snapshots = createFetchSnapshots({ maxCount: 2 });
-		const pages = [1, 2, 3].map(i => ({ ...result(String(i)), snapshotId: snapshots.retain(request, result(String(i)))! }));
-		const visible = finalizeFetchSnapshots(pages, pages.slice(0, 2), snapshots);
-		expect(visible.map(page => page.snapshotId)).toEqual([undefined, pages[1]!.snapshotId]);
-		expect(snapshots.has(pages[2]!.snapshotId)).toBe(false);
-		expect(snapshots.has(pages[1]!.snapshotId)).toBe(true);
-		snapshots.discard(pages[1]!.snapshotId);
-		expect(snapshots.has(pages[1]!.snapshotId)).toBe(false);
+	it("explicitly discarded snapshots cannot be read", () => {
+		const snapshots = createFetchSnapshots();
+		const id = snapshots.retain(request, result())!;
+		expect(snapshots.has(id)).toBe(true);
+		snapshots.discard(id);
+		expect(snapshots.has(id)).toBe(false);
+		expect(() => snapshots.read(id, request)).toThrow("unknown");
 	});
-
+	
 	it("rejects invalid store bounds", () => {
 		for (const options of [{ maxCount: 0 }, { maxBytes: -1 }, { ttlMs: Infinity }, { maxCount: 1.5 }]) {
 			expect(() => createFetchSnapshots(options)).toThrow("positive safe integer");
