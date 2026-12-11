@@ -24,9 +24,9 @@ For routing or tool-surface changes, compare these paths on the same tasks:
   source records and read deeper on demand, following the
   [context-engineering guidance](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents).
 - **Planned batches or hosted research**: useful comparisons for independent
-  queries or long synthesis tasks, not substitutes for a single lookup. The
-  local `web_research` tool executes a caller's fixed batch; it does not
-  adapt its plan to what it finds.
+  queries or long synthesis tasks, not substitutes for a single lookup. Pi
+  owns multi-query orchestration with separate `web_search` calls, adapting
+  after each result; there is no local batch/research tool.
 
 Hold the main model, task set, wall-time limit, and evidence budget fixed.
 Use held-out tasks from the workflows that matter, including fresh releases,
