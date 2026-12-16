@@ -16,7 +16,6 @@ export interface JsonRequestOptions {
 	readonly signal: AbortSignal;
 	readonly fetchImpl: SearchHttpFetch;
 	readonly maxResponseBytes?: number;
-	readonly rateLimits?: ProviderRateLimitInfo;
 }
 
 export interface JsonResponse {
@@ -136,11 +135,11 @@ export async function postJson(options: JsonRequestOptions): Promise<JsonRespons
 	const metadata = requestMetadata(response);
 	if (response.status === 401 || response.status === 403) {
 		await cancelResponseBody(response);
-		throw createProviderError({ provider: options.provider, kind: "auth", fallbackSafe: true, message: `${options.provider} search authentication failed (HTTP ${response.status})`, status: response.status, retryable: false, ...metadata, rateLimits: options.rateLimits ?? metadata.rateLimits });
+		throw createProviderError({ provider: options.provider, kind: "auth", fallbackSafe: true, message: `${options.provider} search authentication failed (HTTP ${response.status})`, status: response.status, retryable: false, ...metadata });
 	}
 	if (response.status === 429) {
 		await cancelResponseBody(response);
-		throw createProviderError({ provider: options.provider, kind: "rateLimit", message: `${options.provider} search rate limit exceeded`, status: response.status, retryable: true, ...metadata, rateLimits: options.rateLimits ?? metadata.rateLimits });
+		throw createProviderError({ provider: options.provider, kind: "rateLimit", message: `${options.provider} search rate limit exceeded`, status: response.status, retryable: true, ...metadata });
 	}
 	if (response.status < 200 || response.status >= 300) {
 		await cancelResponseBody(response);
@@ -151,7 +150,6 @@ export async function postJson(options: JsonRequestOptions): Promise<JsonRespons
 			status: response.status,
 			retryable: response.status === 408 || response.status === 425 || response.status >= 500,
 			...metadata,
-			rateLimits: options.rateLimits ?? metadata.rateLimits,
 		});
 	}
 
@@ -163,7 +161,6 @@ export async function postJson(options: JsonRequestOptions): Promise<JsonRespons
 		return {
 			payload: JSON.parse(text) as unknown,
 			...metadata,
-			...(options.rateLimits === undefined && metadata.rateLimits === undefined ? {} : { rateLimits: options.rateLimits ?? metadata.rateLimits }),
 		};
 	} catch (error) {
 		if (options.signal.aborted) {
