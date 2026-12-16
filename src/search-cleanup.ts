@@ -201,7 +201,7 @@ function mergeResult(current: SearchResult, candidate: SearchResult): SearchResu
 /** Normalize provider output once at the shared search boundary. */
 export function cleanupSearchResponse(response: SearchResponse, request: SearchRequest, provider: ProviderId): SearchResponse {
 	const candidates = Array.isArray(response.results) ? response.results : [];
-	const results = new Map<string, SearchResult>();
+	const eligible: SearchResult[] = [];
 	let discarded = Array.isArray(response.results) ? 0 : 1;
 	let domainDiscarded = 0;
 	let invalidExcerpts = 0;
@@ -215,8 +215,7 @@ export function cleanupSearchResponse(response: SearchResponse, request: SearchR
 			domainDiscarded += 1;
 			continue;
 		}
-		const current = results.get(normalized.url);
-		results.set(normalized.url, current === undefined ? normalized : mergeResult(current, normalized));
+		eligible.push(normalized);
 	}
 	const warnings: SearchWarning[] = Array.isArray(response.warnings) ? [...response.warnings] : [];
 	if (discarded > 0) {
@@ -240,7 +239,7 @@ export function cleanupSearchResponse(response: SearchResponse, request: SearchR
 	// Shared with adapters whose date operators widen the provider's window.
 	// Normalize citations only after filtering, so discarded evidence cannot
 	// remain cited by a provider answer.
-	const dated = filterSearchResultsByDateRange([...results.values()], request.dateRange);
+	const dated = filterSearchResultsByDateRange(eligible, request.dateRange);
 	if (dated.removed > 0) {
 		warnings.push({
 			code: "partial-results",
@@ -253,7 +252,12 @@ export function cleanupSearchResponse(response: SearchResponse, request: SearchR
 			message: `Search could not verify the publication date of ${dated.unverified} result entr${dated.unverified === 1 ? "y" : "ies"} against the requested date range`,
 		});
 	}
-	const normalizedResults = dated.results.slice(0, request.maxResults ?? 10);
+	const results = new Map<string, SearchResult>();
+	for (const result of dated.results) {
+		const current = results.get(result.url);
+		results.set(result.url, current === undefined ? result : mergeResult(current, result));
+	}
+	const normalizedResults = [...results.values()].slice(0, request.maxResults ?? 10);
 	const appliedOptions = [...response.appliedOptions];
 	if ((request.domains?.include?.length ?? 0) > 0 || (request.domains?.exclude?.length ?? 0) > 0) {
 		if (!appliedOptions.includes("domains")) appliedOptions.push("domains");

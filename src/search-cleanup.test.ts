@@ -205,6 +205,19 @@ describe("search result cleanup", () => {
 		expect(result.warnings).toContainEqual(expect.objectContaining({ message: expect.stringContaining("truncated") }));
 	});
 
+	it("discards out-of-range duplicates before merging their metadata", () => {
+		const request = validateSearchRequest({ query: "q", dateRange: { from: "2026-01-01" } });
+		const source = { url: "https://example.com/post", provider: "brave" as const, searchQuery: "q" };
+		const old = { ...source, publishedAt: "2025-01-01", title: "Old title" };
+		const current = { ...source, publishedAt: "2026-01-02" };
+		for (const results of [[old, current], [current, old]]) {
+			const cleaned = cleanupSearchResponse({ query: "q", provider: "brave", results, appliedOptions: [], warnings: [] }, request, "brave");
+			expect(cleaned.results).toHaveLength(1);
+			expect(cleaned.results[0]?.publishedAt).toBe(current.publishedAt);
+			expect(cleaned.results[0]?.title).toBeUndefined();
+		}
+	});
+
 	it("applies inclusive date bounds centrally and warns about undated evidence", () => {
 		const request = validateSearchRequest({ query: "q", dateRange: { from: "2026-01-02", to: "2026-01-03" } });
 		const result = (url: string, publishedAt?: string) => ({ url, provider: "brave" as const, searchQuery: "q", ...(publishedAt === undefined ? {} : { publishedAt }) });
