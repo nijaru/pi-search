@@ -1,6 +1,6 @@
 # pi-search
 
-A standalone, provider-neutral web search and fetching extension for Pi.
+Give Pi two tools: `web_search` finds sources, and `web_fetch` reads a URL. Search uses your active provider when supported. [Fallback providers](#search-routing) can receive your query and may charge for it.
 
 ## Install
 
@@ -17,20 +17,15 @@ versions. Direct-provider credentials resolve only on first use.
 
 ## Use
 
-The extension exposes two tools:
+Ask Pi to look up a topic, then read a source before answering. For example, “Check the Bun docs for how to cancel a subprocess. Cite the relevant page.”
 
-- `web_search` finds sources with URLs, dates, and labeled provider text.
-- `web_fetch` reads a selected URL through bounded, safe extraction.
-
-Pi's main model decides what to search, evaluates the evidence, and writes the
-answer. The extension does not add a hidden research planner or another
-answer-writing assistant.
+Pi can restrict `web_search` to the documentation site:
 
 ```json
 {"query":"Bun subprocess cancellation","domains":{"include":["bun.sh"]}}
 ```
 
-Then read a selected source:
+Then it can read the page with `web_fetch`:
 
 ```json
 {"url":"https://bun.sh/docs/runtime/child-process","maxLength":8000}
