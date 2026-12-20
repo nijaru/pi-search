@@ -30,7 +30,7 @@ describe("ExaProvider", () => {
 		expect(result.results[0]).toMatchObject({ url: "https://example.com/page", excerpt: "A useful excerpt.", excerptKind: "provider-excerpt", sourceId: "result-1" });
 	});
 
-	it("keeps Lite or Auto and hard filters when ranking hints cannot be applied", async () => {
+	it("combines ranking hints with the objective without changing products or dates", async () => {
 		for (const product of [undefined, "lite", "auto"] as const) {
 			let body: unknown;
 			const configured = provider({ product, fetchImpl: async (_, init) => {
@@ -39,12 +39,14 @@ describe("ExaProvider", () => {
 			} });
 			expect(configured.profile.estimatedCostUsd).toBe(product === "auto" ? 0.007 : 0.004);
 			for (const mode of ["keyword", "fresh"] as const) {
-				const request = { query: "q", mode, domains: { exclude: ["example.org"] }, dateRange: { from: "2026-01-01" } };
+				const request = { query: "q", mode, objective: "Find primary sources", domains: { exclude: ["example.org"] }, dateRange: { from: "2026-01-01" } };
 				const result = await configured.search(request, new AbortController().signal, {});
 				expect(body).toEqual(configured.validateRequest(request).body);
 				expect(body).toMatchObject({ type: product ?? "lite", excludeDomains: ["example.org"], startPublishedDate: "2026-01-01T00:00:00.000Z" });
-				expect(result.appliedOptions).toEqual(["maxResults", "domains", "dateRange"]);
-				expect(result.warnings).toMatchObject([{ code: "unsupported-option", option: "mode" }]);
+				expect(body).toMatchObject({ objective: expect.stringContaining("Find primary sources") });
+				expect(body).toMatchObject({ objective: expect.stringContaining(mode === "fresh" ? "most recent" : "exact query terms") });
+				expect(result.appliedOptions).toEqual(["maxResults", "mode", "objective", "domains", "dateRange"]);
+				expect(result.warnings).toEqual([]);
 			}
 		}
 	});

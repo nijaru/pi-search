@@ -9,11 +9,10 @@ import type {
 	SearchRequest,
 	SearchResponse,
 	SearchResult,
-	SearchWarning,
 } from "./contracts";
 import { createProviderError, isProviderError } from "./errors";
 import { postJson, requireApiKey, httpSource, objectValue, optionalString, optionalTimestamp, type SearchHttpFetch } from "./provider-http";
-import { validateSearchRequest } from "./search";
+import { searchObjective, validateSearchRequest } from "./search";
 
 export const EXA_SEARCH_ENDPOINT = "https://api.exa.ai/search";
 export const DEFAULT_EXA_RESPONSE_BYTES = 4 * 1024 * 1024;
@@ -31,7 +30,6 @@ export interface ExaAdapterOptions {
 }
 
 const capabilities: ProviderCapabilities = {
-	keyword: true,
 	freshness: true,
 	semantic: true,
 	excerpts: true,
@@ -54,7 +52,6 @@ function exaDate(value: string, endOfDay: boolean): string {
 export interface ExaRequestPlan {
 	readonly body: Record<string, unknown>;
 	readonly appliedOptions: readonly SearchOption[];
-	readonly warnings: readonly SearchWarning[];
 }
 
 export function buildExaRequest(request: SearchRequest, product: ExaProduct = "lite"): ExaRequestPlan {
@@ -62,14 +59,13 @@ export function buildExaRequest(request: SearchRequest, product: ExaProduct = "l
 	if (normalized.social !== undefined) {
 		throw createProviderError({ provider: "exa", kind: "unsupported", message: "Exa search does not provide a dedicated social/X constraint contract", retryable: false });
 	}
-	const warnings: SearchWarning[] = [];
-	const appliedOptions: SearchOption[] = ["maxResults"];
-	if (normalized.mode === "auto") appliedOptions.push("mode");
-	else warnings.push({ code: "unsupported-option", option: "mode", message: `Exa ${product} does not apply a separate ${normalized.mode} ranking hint` });
+	const appliedOptions: SearchOption[] = ["maxResults", "mode"];
+	if (normalized.objective) appliedOptions.push("objective");
 	if (normalized.domains?.include !== undefined || normalized.domains?.exclude !== undefined) appliedOptions.push("domains");
 	if (normalized.dateRange !== undefined) appliedOptions.push("dateRange");
 	return {
 		body: {
+			...searchObjective(normalized),
 			query: normalized.query,
 			type: product,
 			numResults: normalized.maxResults,
@@ -79,7 +75,6 @@ export function buildExaRequest(request: SearchRequest, product: ExaProduct = "l
 			...domainQuery(normalized),
 		},
 		appliedOptions,
-		warnings,
 	};
 }
 
@@ -200,7 +195,7 @@ export class ExaProvider implements Provider {
 			});
 		});
 		const response = normalizeExaResponse(result.payload, normalized, result);
-		return { ...response, appliedOptions: plan.appliedOptions, warnings: [...plan.warnings, ...response.warnings] };
+		return { ...response, appliedOptions: plan.appliedOptions };
 	}
 }
 

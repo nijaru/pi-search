@@ -8,11 +8,10 @@ import type {
 	SearchRequest,
 	SearchResponse,
 	SearchResult,
-	SearchWarning,
 } from "./contracts";
 import { createProviderError } from "./errors";
 import { httpSource, optionalString, optionalTimestamp, objectValue, postJson, requireApiKey, type SearchHttpFetch } from "./provider-http";
-import { validateSearchRequest } from "./search";
+import { searchObjective, validateSearchRequest } from "./search";
 import { searchExcerpt } from "./search-excerpt";
 
 export const PARALLEL_SEARCH_ENDPOINT = "https://api.parallel.ai/v1/search";
@@ -34,7 +33,6 @@ const capabilities: ProviderCapabilities = {
 	semantic: true,
 	excerpts: true,
 	domainFilter: true,
-	combinedDomainFilters: false,
 	dateFilter: true,
 };
 
@@ -46,7 +44,6 @@ const profile: ProviderProfile = {
 export interface ParallelRequestPlan {
 	readonly body: Record<string, unknown>;
 	readonly appliedOptions: readonly SearchOption[];
-	readonly warnings: readonly SearchWarning[];
 }
 
 export function buildParallelRequest(request: SearchRequest, product: ParallelProduct = "fast"): ParallelRequestPlan {
@@ -60,25 +57,19 @@ export function buildParallelRequest(request: SearchRequest, product: ParallelPr
 	if (normalized.dateRange?.from?.includes("T")) {
 		throw createProviderError({ provider: "parallel", kind: "unsupported", message: "Parallel Search supports a date-only start, not an exact timestamp", retryable: false });
 	}
-	if (normalized.domains?.include?.length && normalized.domains?.exclude?.length) {
-		throw createProviderError({ provider: "parallel", kind: "unsupported", message: "Parallel Search accepts either included or excluded domains, not both", retryable: false });
-	}
-	const warnings: SearchWarning[] = [];
-	if (normalized.mode === "fresh") {
-		warnings.push({ code: "unsupported-option", option: "mode", message: `Parallel ${product} does not apply a separate ${normalized.mode} ranking hint` });
-	}
 	const maxResults = normalized.maxResults ?? 10;
 	const sourcePolicy = {
 		...(normalized.domains?.include === undefined ? {} : { include_domains: [...normalized.domains.include] }),
 		...(normalized.domains?.exclude === undefined ? {} : { exclude_domains: [...normalized.domains.exclude] }),
 		...(normalized.dateRange?.from === undefined ? {} : { after_date: normalized.dateRange.from }),
 	};
-	const appliedOptions: SearchOption[] = ["maxResults"];
-	if (normalized.mode !== "fresh") appliedOptions.push("mode");
+	const appliedOptions: SearchOption[] = ["maxResults", "mode"];
+	if (normalized.objective) appliedOptions.push("objective");
 	if (normalized.domains !== undefined && (normalized.domains.include !== undefined || normalized.domains.exclude !== undefined)) appliedOptions.push("domains");
 	if (normalized.dateRange !== undefined && normalized.dateRange.from !== undefined) appliedOptions.push("dateRange");
 	return {
 		body: {
+			...searchObjective(normalized),
 			search_queries: [normalized.query],
 			mode: product,
 			advanced_settings: {
@@ -88,7 +79,6 @@ export function buildParallelRequest(request: SearchRequest, product: ParallelPr
 			max_chars_total: Math.min(24_000, Math.max(2_000, maxResults * 2_000)),
 		},
 		appliedOptions,
-		warnings,
 	};
 }
 
@@ -172,7 +162,7 @@ export class ParallelProvider implements Provider {
 		const payload = result.payload !== null && typeof result.payload === "object" && !Array.isArray(result.payload) ? result.payload as Record<string, unknown> : undefined;
 		const searchId = typeof payload?.search_id === "string" ? payload.search_id : undefined;
 		const response = normalizeParallelResponse(result.payload, normalized, { requestId: result.requestId ?? searchId, ...(result.rateLimits === undefined ? {} : { rateLimits: result.rateLimits }) });
-		return { ...response, appliedOptions: plan.appliedOptions, warnings: [...plan.warnings, ...response.warnings] };
+		return { ...response, appliedOptions: plan.appliedOptions };
 	}
 }
 

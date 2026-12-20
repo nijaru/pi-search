@@ -93,13 +93,16 @@ Unsupported hard constraints are rejected or surfaced:
   search hits as well as citations and accepts context size and approximate
   location. The adapter does not expose domain, date, social, token-budget,
   live-access, or content-type controls.
-- Parallel Search supports include/exclude domain source policies and a lower
-  publication-date bound through `advanced_settings.source_policy`; it does not
-  support both include and exclude lists together, an upper date bound, or
-  exact timestamp lower bounds.
-  Check the configured product before applying a source policy.
-- Exa domain and publication-date filters require a compatible product.
-  Brave applies domain filters and returns normalized evidence.
+- [Parallel Search](https://docs.parallel.ai/api-reference/search/web) supports
+  combined domain lists and an inclusive publication start day through
+  `advanced_settings.source_policy`. Upper bounds and timestamp starts
+  require another route.
+- [Exa Lite and Auto](https://exa.ai/docs/reference/search) support domain
+  filters and both publication bounds, including timestamps.
+- Both adapters send the optional ranking objective separately from the query.
+  Fresh and keyword preferences add ranking guidance, not a date cutoff,
+  exact-match guarantee, live fetch, or product upgrade. Exa Lite is index-only.
+- Brave applies domain filters and returns normalized evidence.
 - DeepSeek accepts domain and publication-date constraints only as documented
   query operators (`site:`, `-site:`, `after:`, `before:`). The adapter widens
   day-granularity bounds by one day so the requested inclusive range is

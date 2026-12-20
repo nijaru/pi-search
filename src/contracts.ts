@@ -245,6 +245,8 @@ export type SearchAnswerMode = "auto" | "evidence";
 export interface SearchRequest {
 	/** Natural-language or keyword query. Required. */
 	readonly query: string;
+	/** Optional ranking goal, distinct from the query, never a hard filter. */
+	readonly objective?: string;
 	/** Retrieval bias; default `auto`. */
 	readonly mode?: SearchMode;
 	/** Maximum results to return. Adapters may return fewer. */
@@ -277,6 +279,7 @@ export interface SearchRequest {
 
 /** Options whose handling must be visible in the normalized response. */
 export type SearchOption =
+	| "objective"
 	| "mode"
 	| "maxResults"
 	| "domains"

@@ -13,12 +13,29 @@ const result = (request: SearchRequest) => ({
 });
 
 test("search schema exposes only task-level controls", () => {
-	expect(Object.keys(WebSearchParameters.properties)).toEqual(["query", "maxResults", "domains", "dateRange", "mode", "x"]);
+	expect(Object.keys(WebSearchParameters.properties)).toEqual(["query", "objective", "maxResults", "domains", "dateRange", "mode", "x"]);
 	expect(Check(WebSearchParameters, { query: "q" })).toBe(true);
 	expect(Check(WebSearchParameters, { query: "q", mode: "fresh", x: {} })).toBe(true);
 	for (const legacy of [{ provider: "openai" }, { executionModel: "model" }, { fetch: {} }, { advanced: { provider: "exa" } }, { answerMode: "auto" }, { x: { provider: "xai" } }]) {
 		expect(Check(WebSearchParameters, { query: "q", ...legacy })).toBe(false);
 	}
+});
+
+test("validates the ranking goal, drops duplicate text and reports unsupported objectives", async () => {
+	const seen: (string | undefined)[] = [];
+	const tool = createWebSearchTool(evidenceProvider(async request => {
+		seen.push(request.objective);
+		return result(request);
+	}));
+	for (const objective of ["   ", "x".repeat(2001), 1, null]) {
+		await expect(tool.execute("c", { query: "q", objective } as never, undefined, undefined, {} as never))
+			.rejects.toMatchObject({ code: "WEB_SEARCH_INVALID_REQUEST" });
+	}
+	const search = (objective: string) => tool.execute("c", { query: "q", objective }, undefined, undefined, {} as never);
+	const response = await search("  Find documentation ");
+	expect(response.details?.warnings).toContainEqual(expect.objectContaining({ option: "objective" }));
+	await search(" q ");
+	expect(seen).toEqual(["Find documentation", undefined]);
 });
 
 test("forwards task controls and preserves explicit empty X scope", async () => {

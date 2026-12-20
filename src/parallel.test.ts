@@ -15,11 +15,11 @@ function provider(options: Partial<ParallelAdapterOptions> = {}) {
 }
 
 describe("ParallelProvider", () => {
-	it("skips malformed entries without losing siblings or plan warnings", async () => {
+	it("skips malformed entries without losing valid siblings", async () => {
 		const configured = provider({ fetchImpl: async () => response({ ...payload, results: [null, [], 1, { url: "bad" }, ...payload.results] }) });
 		const result = await configured.search({ query: "q", mode: "fresh" }, new AbortController().signal, {});
 		expect(result.results).toMatchObject([{ url: "https://example.com/page", excerpt: "First excerpt.\nSecond excerpt.", excerptKind: "provider-excerpt" }]);
-		expect(result.warnings.map((warning) => warning.code)).toEqual(["unsupported-option", "partial-results"]);
+		expect(result.warnings.map((warning) => warning.code)).toEqual(["partial-results"]);
 		for (const results of [[null, []], {}]) {
 			await expect(provider({ fetchImpl: async () => response({ results }) }).search({ query: "q" }, new AbortController().signal, {})).rejects.toMatchObject({ kind: "malformed" });
 		}
@@ -48,8 +48,10 @@ describe("ParallelProvider", () => {
 			for (const mode of ["auto", "keyword", "fresh"] as const) {
 				const result = await configured.search({ query: "q", mode, domains: { exclude: ["example.com"] } }, new AbortController().signal, {});
 				expect(seenBody).toMatchObject({ mode: product ?? "fast", advanced_settings: { source_policy: { exclude_domains: ["example.com"] } } });
-				expect(result.appliedOptions.includes("mode")).toBe(mode !== "fresh");
-				expect(result.warnings).toMatchObject(mode !== "fresh" ? [] : [{ code: "unsupported-option", option: "mode" }]);
+				expect(result.appliedOptions).toContain("mode");
+				expect(result.warnings).toEqual([]);
+				if (mode === "auto") expect(seenBody).not.toHaveProperty("objective");
+				else expect(seenBody?.objective).toContain(mode === "fresh" ? "most recent" : "exact query terms");
 			}
 		}
 	});
@@ -60,15 +62,14 @@ describe("ParallelProvider", () => {
 			seenBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
 			return response(payload);
 		} });
-		const result = await configured.search({ query: "q", domains: { include: ["example.com"] }, dateRange: { from: "2026-01-01" } }, new AbortController().signal, {});
-		expect(seenBody).toMatchObject({ advanced_settings: { max_results: 10, source_policy: { include_domains: ["example.com"], after_date: "2026-01-01" } } });
-		expect(result.appliedOptions).toEqual(["maxResults", "mode", "domains", "dateRange"]);
+		const result = await configured.search({ query: "q", objective: "Find the release notes", domains: { include: ["example.com"], exclude: ["blog.example.com"] }, dateRange: { from: "2026-01-01" } }, new AbortController().signal, {});
+		expect(seenBody).toMatchObject({ objective: "Find the release notes", advanced_settings: { max_results: 10, source_policy: { include_domains: ["example.com"], exclude_domains: ["blog.example.com"], after_date: "2026-01-01" } } });
+		expect(result.appliedOptions).toEqual(["maxResults", "mode", "objective", "domains", "dateRange"]);
 	});
 
-	it("rejects unsupported domain combination, upper date, and social constraints before network access", async () => {
+	it("rejects unsupported upper date, and social constraints before network access", async () => {
 		let calls = 0;
 		const configured = provider({ fetchImpl: async () => { calls += 1; return response(payload); } });
-		await expect(configured.search({ query: "q", domains: { include: ["example.com"], exclude: ["blocked.example"] } }, new AbortController().signal, {})).rejects.toMatchObject({ provider: "parallel", kind: "unsupported" });
 		await expect(configured.search({ query: "q", dateRange: { from: "2026-01-01", to: "2026-01-02" } }, new AbortController().signal, {})).rejects.toMatchObject({ provider: "parallel", kind: "unsupported" });
 		await expect(configured.search({ query: "q", social: { includeHandles: ["parallel"] } }, new AbortController().signal, {})).rejects.toMatchObject({ provider: "parallel", kind: "unsupported" });
 		await expect(configured.search({ query: "q", dateRange: { from: "2026-01-02T23:59:00-08:00" } }, new AbortController().signal, {})).rejects.toMatchObject({ provider: "parallel", kind: "unsupported" });

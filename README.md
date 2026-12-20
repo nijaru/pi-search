@@ -52,11 +52,16 @@ no listed route can satisfy the request, search fails. A safe rejection such
 as Exa HTTP 402 can advance to the next compatible entry. Ambiguous failures
 such as timeouts stop the search. See [failure policy](docs/provider-policy.md#transient-failures).
 
-Most calls need only a query. Use `mode: "fresh"` for a recency preference,
+Most calls need only a query. Add an optional `objective` when it helps
+distinguish the evidence you want from the search terms. Parallel and Exa
+receive it as a separate ranking goal; other routes use the query and warn.
+Keep private context out of both fields. A ranking goal is not a filter.
+
+Use `mode: "fresh"` for a recency preference (not a live page refresh),
 `domains` or `dateRange` only for required restrictions, and `x` to search X posts:
 
 ```json
-{"query":"recent compiler changes","mode":"fresh"}
+{"query":"recent compiler changes","objective":"Prioritize official release notes over commentary","mode":"fresh"}
 {"query":"compiler announcement","x":{"includeHandles":["modular"]}}
 ```
 
@@ -430,7 +435,7 @@ rejected, including the environment variables `PI_SEARCH_PROVIDER`,
 There is no search model pin. To use only keyless search, set
 `{"search":{"providers":["firecrawl"]}}`.
 
-The current search schema accepts only `query`, `maxResults`, `domains`,
+The current search schema accepts only `query`, `objective`, `maxResults`, `domains`,
 `dateRange`, `mode`, and `x`. Move `advanced.mode` to `mode` and
 `advanced.social` to `x`. Routes belong in user configuration.
 Legacy `advanced`, `fetch`, native answer/image/location/

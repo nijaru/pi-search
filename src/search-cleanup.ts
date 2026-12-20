@@ -259,6 +259,9 @@ export function cleanupSearchResponse(response: SearchResponse, request: SearchR
 	}
 	const normalizedResults = [...results.values()].slice(0, request.maxResults ?? 10);
 	const appliedOptions = [...response.appliedOptions];
+	if (request.objective && !appliedOptions.includes("objective")) {
+		warnings.push({ code: "unsupported-option", option: "objective", message: "This provider used the query without the optional ranking objective" });
+	}
 	if ((request.domains?.include?.length ?? 0) > 0 || (request.domains?.exclude?.length ?? 0) > 0) {
 		if (!appliedOptions.includes("domains")) appliedOptions.push("domains");
 	}

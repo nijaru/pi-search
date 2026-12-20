@@ -228,6 +228,14 @@ export function normalizeSearchFilters(domains: SearchRequest["domains"], dateRa
 	};
 }
 
+/** Parallel and Exa accept a ranking goal separately from query terms. */
+export function searchObjective(request: SearchRequest): { objective?: string } {
+	const hint = request.mode === "fresh" ? "Prefer the most recent relevant publications and updates."
+		: request.mode === "keyword" ? "Prefer sources matching the exact query terms." : undefined;
+	const objective = [request.objective, hint].filter(Boolean).join("\n");
+	return objective ? { objective } : {};
+}
+
 /** Validate and normalize the public search request before any provider call. */
 export function validateSearchRequest(request: SearchRequest): SearchRequest {
 	if (request === null || typeof request !== "object") {
@@ -244,6 +252,11 @@ export function validateSearchRequest(request: SearchRequest): SearchRequest {
 		throw invalidRequest(`Search query must be at most ${MAX_QUERY_LENGTH} characters`);
 	}
 
+	if (request.objective !== undefined && (typeof request.objective !== "string" ||
+		!request.objective.trim() || request.objective.length > MAX_QUERY_LENGTH)) {
+		throw invalidRequest(`Search objective must be nonempty and at most ${MAX_QUERY_LENGTH} characters`);
+	}
+	const objective = request.objective?.trim();
 	const maxResults = request.maxResults ?? DEFAULT_MAX_RESULTS;
 	if (!Number.isInteger(maxResults) || maxResults < 1 || maxResults > MAX_RESULTS) {
 		throw invalidRequest(`Search maxResults must be an integer between 1 and ${MAX_RESULTS}`);
@@ -278,6 +291,7 @@ export function validateSearchRequest(request: SearchRequest): SearchRequest {
 	return {
 		...request,
 		query,
+		objective: objective === query ? undefined : objective,
 		mode,
 		maxResults,
 		executionModel,

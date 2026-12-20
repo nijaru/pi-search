@@ -75,7 +75,7 @@ describe("extension registration", () => {
 		process.env.EXA_API_KEY = "test-key";
 		process.env.BRAVE_API_KEY = "test-key";
 		const { schemas, tools } = await register();
-		expect(schemas).toEqual([["query", "maxResults", "domains", "dateRange", "mode", "x"]]);
+		expect(schemas).toEqual([["query", "objective", "maxResults", "domains", "dateRange", "mode", "x"]]);
 		for (const extra of [{ advanced: { provider: "exa" } }, { provider: "brave" }, { fetch: {} }]) {
 			await expect(tools.get("web_search")!.execute("invalid", { query: "q", ...extra } as never, undefined, undefined, {} as never)).rejects.toMatchObject({ code: "WEB_SEARCH_INVALID_REQUEST" });
 		}
@@ -169,6 +169,28 @@ describe("extension registration", () => {
 		await configure("exa/auto");
 		await expect((await register()).search()).rejects.toMatchObject({ code: "WEB_SEARCH_AUTH", fallbackSafe: true });
 		expect(calls).toBe(1);
+	});
+
+	it("keeps combined domain filters on Parallel Fast and enforces exclusions locally", async () => {
+		await configure("parallel/fast", "exa/lite");
+		process.env.PARALLEL_API_KEY = "test";
+		process.env.EXA_API_KEY = "unused";
+		const calls: string[] = [];
+		globalThis.fetch = (async (url: unknown, init: RequestInit) => {
+			calls.push(String(url));
+			expect(JSON.parse(String(init.body))).toMatchObject({
+				mode: "fast", objective: expect.stringContaining("release notes"),
+				advanced_settings: { source_policy: { include_domains: ["example.org"], exclude_domains: ["forum.example.org"] } },
+			});
+			return Response.json({ results: [{ url: "https://example.org/" }, { url: "https://forum.example.org/" }] });
+		}) as unknown as typeof fetch;
+		const { tools } = await register();
+		const response = await tools.get("web_search")!.execute("c", {
+			query: "version 2", objective: "Find release notes", mode: "fresh",
+			domains: { include: ["example.org"], exclude: ["forum.example.org"] },
+		}, undefined, undefined, {} as never);
+		expect(calls).toEqual(["https://api.parallel.ai/v1/search"]);
+		expect(response.details).toMatchObject({ attemptedProviders: ["parallel"], results: [{ url: "https://example.org/" }] });
 	});
 
 	it("preserves pure adapter preflight through lazy wrappers without resolving rejected providers' credentials", async () => {
