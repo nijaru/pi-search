@@ -468,7 +468,7 @@ export function searchPlan(source: Provider | SearchPlan): SearchPlan {
 
 export type SearchAttempt = typeof executeSearch;
 
-/** Sequential safe fallback, with one deadline and no backend attempted twice by a router plan. */
+/** Sequential safe fallback, with one deadline and no configured route attempted twice. */
 export async function executeSearchPlan(
 	plan: SearchPlan,
 	request: SearchRequest,

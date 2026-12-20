@@ -19,7 +19,7 @@ works.
   responses, PDFs, and scanned/encrypted failures. Check extraction fidelity
   and stable snapshot paging without adding a browser or remote converter.
 - Verify a configured product and credential in isolation. Test route order,
-  unsupported filters and Exa 402 fallback offline with fixtures rather than
+  unsupported filters and credit refusal fallback offline with fixtures rather than
   spending quota to provoke errors.
 - Preserve provider-reported Brave quota windows and the distinction between
   local admission/pacing and account billing. A 1 RPS limiter proves neither

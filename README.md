@@ -49,7 +49,7 @@ below. A cached login or API key alone never adds a route.
 Search uses the first available route that supports the request and stops at
 the first success. Filters never upgrade a product or change the order. If
 no listed route can satisfy the request, search fails. A safe rejection such
-as Exa HTTP 402 can advance to the next compatible entry. Ambiguous failures
+as Parallel or Exa HTTP 402 can advance to the next compatible entry. Ambiguous failures
 such as timeouts stop the search. See [failure policy](docs/provider-policy.md#transient-failures).
 
 Most calls need only a query. Add an optional `objective` when it helps

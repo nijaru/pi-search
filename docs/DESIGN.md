@@ -69,7 +69,7 @@ at startup; a call checks available registry metadata before execution.
   only when needed; see [provider policy](provider-policy.md).
 - One sequential executor advances only after proven-safe failures, with one
   deadline shared across all attempts. The first success ends execution.
-  Exa HTTP 402 is a safe rejection. Keyless Firecrawl can also advance on
+  Documented pre-processing credit refusals are safe rejections. Keyless Firecrawl can also advance on
   retryable network errors and HTTP 5xx. Timeouts, cancellation, malformed
   responses, reported usage and ambiguous billing stop execution. Never
   fan out or retry the same route.

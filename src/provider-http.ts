@@ -137,6 +137,15 @@ export async function postJson(options: JsonRequestOptions): Promise<JsonRespons
 		await cancelResponseBody(response);
 		throw createProviderError({ provider: options.provider, kind: "auth", fallbackSafe: true, message: `${options.provider} search authentication failed (HTTP ${response.status})`, status: response.status, retryable: false, ...metadata });
 	}
+	// Only these APIs document 402 as a refusal before processing. Gateways
+	// and model-mediated endpoints may have different billing semantics.
+	if (response.status === 402 && ["parallel", "exa", "deepseek", "x"].includes(options.provider)) {
+		await cancelResponseBody(response);
+		throw createProviderError({
+			provider: options.provider, kind: "rateLimit", status: 402, retryable: false, fallbackSafe: true,
+			message: `${options.provider} search has insufficient available credits (HTTP 402)`, ...metadata,
+		});
+	}
 	if (response.status === 429) {
 		await cancelResponseBody(response);
 		throw createProviderError({ provider: options.provider, kind: "rateLimit", message: `${options.provider} search rate limit exceeded`, status: response.status, retryable: true, ...metadata });

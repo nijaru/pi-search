@@ -1,7 +1,6 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Provider, ProviderContext, ProviderError, ProviderId, SearchBackend, SearchPlan, SearchRequest } from "./contracts";
 import { createProviderError, isProviderError } from "./errors";
-import type { BraveCapacityTracker } from "./brave";
 import { validateSearchRequest } from "./search";
 import { supportsOpenAISearchModel } from "./openai";
 import { activeNativeBackend, isNativeBackend, matchesNativeModel } from "./model-selection";
@@ -9,7 +8,6 @@ import { activeNativeBackend, isNativeBackend, matchesNativeModel } from "./mode
 export interface SearchRouterOptions {
 	readonly providers: readonly (Provider | "native")[];
 	readonly native?: readonly Provider[];
-	readonly braveCapacity?: BraveCapacityTracker;
 }
 
 export type SearchProviderResolver = (request: SearchRequest, context: ExtensionContext) => SearchPlan;
@@ -85,13 +83,10 @@ export function createSearchRouter(options: SearchRouterOptions): SearchProvider
 				rejections.push(error.message);
 				continue;
 			}
-			function checkAvailability() {
+			const checkAvailability = () => {
 				if (registry && !hasModel(id, context, modelId)) unavailable(`No available ${id} search model`, id);
-				if (id === "brave" && options.braveCapacity?.canAttempt() === false) {
-					throw createProviderError({ provider: id, kind: "rateLimit", fallbackSafe: true, retryable: true,
-						message: "Brave quota window is exhausted", rateLimits: options.braveCapacity.snapshot() });
-				}
-			}
+				provider.checkAvailability?.();
+			};
 			try { checkAvailability(); }
 			catch (error) {
 				if (!isProviderError(error)) throw error;

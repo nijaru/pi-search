@@ -583,6 +583,8 @@ export interface Provider {
 	readonly profile: ProviderProfile;
 	/** Pure adapter-specific constraint checks; never resolve credentials or perform I/O. */
 	readonly validateRequest?: (request: SearchRequest) => void;
+	/** Recheck known local quota windows without resolving keys or making requests. */
+	readonly checkAvailability?: () => void;
 	/**
 	 * Execute a search. Adapters must:
 	 * - apply supported options and list them in `appliedOptions`;

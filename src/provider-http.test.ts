@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { parseProviderRateLimits, postJson } from "./provider-http";
 
-test.each([[400, "badRequest", false], [401, "auth", false], [429, "rateLimit", true], [503, "http", true]] as const)("shared HTTP rejection %i preserves diagnostics and closes the body", async (status, kind, retryable) => {
+test.each([[400, "badRequest", false], [401, "auth", false], [402, "rateLimit", false], [429, "rateLimit", true], [503, "http", true]] as const)("shared HTTP rejection %i preserves diagnostics and closes the body", async (status, kind, retryable) => {
 	let closed = false;
 	let calls = 0;
 	await expect(postJson({
@@ -14,6 +14,14 @@ test.each([[400, "badRequest", false], [401, "auth", false], [429, "rateLimit", 
 	})).rejects.toMatchObject({ kind, status, retryable, requestId: "rejected", retryAfterMs: 2000 });
 	expect(closed).toBe(true);
 	expect(calls).toBe(1);
+});
+
+test.each(["parallel", "exa", "deepseek", "x", "cloudflare", "gemini"])("402 is fallback-safe only for documented credit refusals: %s", async provider => {
+	const known = ["parallel", "exa", "deepseek", "x"].includes(provider);
+	await expect(postJson({
+		provider, url: "https://example.test", headers: {}, signal: new AbortController().signal,
+		fetchImpl: async () => new Response(null, { status: 402 }),
+	})).rejects.toMatchObject({ status: 402, retryable: false, kind: known ? "rateLimit" : "http", fallbackSafe: known });
 });
 
 test("keeps quota windows aligned and rejects overflowing retry delays", () => {

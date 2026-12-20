@@ -23,13 +23,18 @@ function prepare(request: SearchRequest) {
 export function createFirecrawlProvider(fetchImpl: SearchHttpFetch = fetch as SearchHttpFetch): Provider {
 	// Instance-local backoff, not an inferred provider quota. No timers, retries or persistence.
 	let blockedUntil = 0;
+	function checkAvailability() {
+		const retryAfterMs = blockedUntil - Date.now();
+		if (retryAfterMs > 0) throw createProviderError({ provider: "firecrawl", kind: "rateLimit",
+			message: "Firecrawl keyless search is in cooldown after a quota refusal", retryable: true, fallbackSafe: true, retryAfterMs });
+	}
 	return {
-		id: "firecrawl", capabilities, profile,
+		id: "firecrawl", capabilities, profile, checkAvailability,
 		validateRequest(request) { prepare(request); },
 		async search(request, signal) {
 			const normalized = prepare(request);
 			if (signal.aborted) throw createProviderError({ provider: "firecrawl", kind: "canceled", message: "Search canceled", retryable: false });
-			if (Date.now() < blockedUntil) throw createProviderError({ provider: "firecrawl", kind: "rateLimit", message: "Firecrawl keyless search is in cooldown after a quota refusal", retryable: true, fallbackSafe: true, retryAfterMs: blockedUntil - Date.now() });
+			checkAvailability();
 			const { payload, requestId, rateLimits } = await postJson({
 				provider: "firecrawl", url: FIRECRAWL_SEARCH_ENDPOINT, headers: {},
 				body: { query: normalized.query, limit: normalized.maxResults ?? 10, sources: [{ type: "web" }],

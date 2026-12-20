@@ -141,6 +141,29 @@ describe("extension registration", () => {
 		await expect(readFile(join(dir, "resolved-personal"))).rejects.toMatchObject({ code: "ENOENT" });
 	});
 
+	it.each([402, 429])("falls back from Parallel HTTP %i and respects Retry-After across products", async status => {
+		await configure("parallel/fast", "parallel/basic", "exa/lite");
+		process.env.PARALLEL_API_KEY = "test";
+		process.env.EXA_API_KEY = "other";
+		const calls: string[] = [];
+		globalThis.fetch = (async (url: unknown, init: RequestInit) => {
+			const body = JSON.parse(String(init.body));
+			calls.push(body.mode ?? body.type);
+			if (String(url).includes("parallel.ai")) return new Response(null, {
+				status, headers: { "retry-after": "120", "x-request-id": "rejected" },
+			});
+			return Response.json({ results: [{ url: "https://example.org/" }] });
+		}) as unknown as typeof fetch;
+		const { search } = await register();
+		const first = await search();
+		expect(first.details?.provider).toBe("exa");
+		expect(first.details?.warnings).toContainEqual(expect.objectContaining({
+			code: "provider-fallback", message: expect.stringContaining("rejected"),
+		}));
+		expect((await search()).details?.attemptedProviders).toEqual(["exa"]);
+		expect(calls).toEqual(["fast", "lite", "lite"]);
+	});
+
 	it("advances from a budget rejection to a second explicit binding of the same product", async () => {
 		await configure({ provider: "exa/lite", credential: "EXA_WORK_API_KEY" }, "exa/lite");
 		process.env.EXA_WORK_API_KEY = "work";
@@ -478,6 +501,25 @@ describe("extension registration", () => {
 		expect(calls).toHaveLength(1);
 	});
 
+	it("reaches native after both direct credit refusals and checks balances anew without Retry-After", async () => {
+		await configure("parallel/fast", "exa/lite", "native");
+		process.env.PARALLEL_API_KEY = "test-parallel";
+		process.env.EXA_API_KEY = "test-exa";
+		const calls: string[] = [];
+		globalThis.fetch = (async (url: unknown) => {
+			calls.push(new URL(String(url)).hostname);
+			if (calls.length <= 2) return new Response(null, { status: 402 });
+			return Response.json({ results: [{ url: "https://example.com/", snippet: "Evidence" }] });
+		}) as unknown as typeof fetch;
+		const selected = { id: "search-model", provider: "openai-codex", api: "openai-codex-responses", baseUrl: "https://chatgpt.example/backend-api/codex" };
+		const ctx = { model: selected, modelRegistry: { getAvailable: () => [selected], find: () => selected, getApiKeyAndHeaders: async () => ({ ok: true as const, apiKey: "test-token" }) } } as never;
+		const { tools } = await register();
+		const search = () => tools.get("web_search")!.execute("call", { query: "q" }, undefined, undefined, ctx);
+		expect((await search()).details?.attemptedProviders).toEqual(["parallel", "exa", "openai-codex"]);
+		expect((await search()).details?.provider).toBe("parallel");
+		expect(calls).toEqual(["api.parallel.ai", "api.exa.ai", "chatgpt.example", "api.parallel.ai"]);
+	});
+
 	it("stops after native auth failure by default and falls back only in configured order", async () => {
 		process.env.EXA_API_KEY = "test-exa";
 		const calls: string[] = [];
@@ -541,7 +583,7 @@ describe("extension registration", () => {
 		expect(first.details?.results).toHaveLength(1);
 		for (const call of ["quota", "cooldown"]) {
 			const result = await search.execute(call, request, undefined, undefined, ctx);
-			expect(result.details).toMatchObject({ provider: "exa", attemptedProviders: ["firecrawl", "exa"] });
+			expect(result.details).toMatchObject({ provider: "exa", attemptedProviders: call === "quota" ? ["firecrawl", "exa"] : ["exa"] });
 		}
 		expect(firecrawlCalls).toBe(2);
 		expect(exaCalls).toBe(2);

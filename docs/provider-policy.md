@@ -132,8 +132,17 @@ comparison corpus.
 ## Transient failures
 
 Skip unavailable or incompatible entries before dispatch. After dispatch,
-advance only on a known-safe rejection, including an Exa HTTP 402 credit
-refusal. An authentication error after billable work is not safe. Keyless
+advance only on a known-safe rejection. Treat HTTP 402 as an insufficient-credit
+refusal for [Parallel](https://docs.parallel.ai/resources/warnings-and-errors),
+[Exa](https://exa.ai/docs/admin/billing),
+[DeepSeek](https://api-docs.deepseek.com/quick_start/error_codes) and the
+[official X API](https://docs.x.com/x-api/fundamentals/response-codes-and-errors).
+Do not generalize that rule to gateways or model-mediated endpoints. Honor
+explicit Retry-After windows across products using the same direct credential.
+Without a delay, do not guess the reset time: Parallel may only have reserved
+funds for concurrent requests.
+
+An authentication error after billable work is not safe. Keyless
 Firecrawl may also advance on retryable network or HTTP 5xx failures.
 Every attempt shares one deadline and must use a listed route.
 

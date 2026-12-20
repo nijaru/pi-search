@@ -14,7 +14,7 @@ import { createXProvider } from "./x";
 import { createXAIProvider } from "./xai";
 import { defaultKeys, loadDirectCredentials, type SecretName } from "./credentials";
 import type { Provider } from "./contracts";
-import { createProviderError } from "./errors";
+import { createProviderError, isProviderError } from "./errors";
 import type { loadConfig } from "./config";
 
 /** One extension-instance registry owns direct credentials, quotas and routing. */
@@ -22,6 +22,9 @@ export async function createProviderRegistry(agentDir: string, config: Awaited<R
 	const { routes } = config;
 	const credentials = await loadDirectCredentials(agentDir);
 	let stopped = false;
+	// Products can share a credential. Honor explicit server delays without
+	// guessing when an account refreshes or a balance reservation expires.
+	const retryAt = new Map<SecretName, number>();
 	// Routing needs adapter metadata at registration, but only a selected direct
 	// provider needs its key. Related adapters share the credential source; each
 	// initialized adapter and its quota state live for this extension instance.
@@ -31,6 +34,18 @@ export async function createProviderRegistry(agentDir: string, config: Awaited<R
 		return {
 			id: metadata.id, capabilities: metadata.capabilities, profile: metadata.profile,
 			validateRequest: metadata.validateRequest?.bind(metadata),
+			checkAvailability() {
+				if (metadata.id === "brave" && !braveCapacity.canAttempt()) {
+					const rateLimits = braveCapacity.snapshot();
+					throw createProviderError({ provider: metadata.id, kind: "rateLimit", retryable: true, fallbackSafe: true,
+						message: "Brave quota window is exhausted", rateLimits, retryAfterMs: rateLimits?.retryAfterMs });
+				}
+				const remaining = (retryAt.get(name) ?? 0) - Date.now();
+				if (remaining > 0) throw createProviderError({
+					provider: metadata.id, kind: "rateLimit", retryAfterMs: remaining, retryable: true, fallbackSafe: true,
+					message: `${metadata.id} search is waiting for the previous Retry-After window`,
+				});
+			},
 			async search(request, signal, context) {
 				if (signal.aborted || stopped) throw createProviderError({ provider: metadata.id, kind: "canceled", message: "Search canceled", retryable: false });
 				if (ready === undefined) {
@@ -44,7 +59,14 @@ export async function createProviderRegistry(agentDir: string, config: Awaited<R
 					if (signal.aborted || stopped) throw createProviderError({ provider: metadata.id, kind: "canceled", message: "Search canceled", retryable: false });
 					ready ??= create(key);
 				}
-				return ready.search(request, signal, context);
+				try { return await ready.search(request, signal, context); }
+				catch (error) {
+					if (metadata.id !== "brave" && isProviderError(error) && error.kind === "rateLimit"
+						&& error.retryAfterMs !== undefined && error.retryAfterMs > 0) {
+						retryAt.set(name, Math.max(retryAt.get(name) ?? 0, Date.now() + error.retryAfterMs));
+					}
+					throw error;
+				}
 			},
 		};
 	}
@@ -98,6 +120,6 @@ export async function createProviderRegistry(agentDir: string, config: Awaited<R
 			}
 		}
 	}
-	const route = createSearchRouter({ providers, native, braveCapacity });
+	const route = createSearchRouter({ providers, native });
 	return { route, async shutdown() { stopped = true; await credentials.shutdown(); } };
 }

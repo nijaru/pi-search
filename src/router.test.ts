@@ -29,6 +29,12 @@ const xaiX = provider("xai-x", { social: true, dateFilter: true, handleFilter: t
 const exa = provider("exa", { semantic: true, domainFilter: true, dateFilter: true });
 const deepseek = provider("deepseek", { domainFilter: true, dateFilter: true });
 const brave = provider("brave", { domainFilter: true });
+const guarded = (allowed: () => boolean): Provider => ({
+	...brave,
+	checkAvailability() {
+		if (!allowed()) throw createProviderError({ provider: "brave", kind: "rateLimit", retryable: true, fallbackSafe: true, message: "quota" });
+	},
+});
 
 describe("search backend policy", () => {
 	it("matches the active provider and authentication before ordered approved alternatives", () => {
@@ -66,7 +72,7 @@ describe("search backend policy", () => {
 			return { query: request.query, provider: "exa", results: [{ url: "https://example.com/", provider: "exa", searchQuery: request.query }], warnings: [], appliedOptions: [] };
 		} };
 		for (const fallback of ["brave", "gemini"] as const) {
-			const route = createSearchRouter({ providers: [primary, fallback === "brave" ? brave : gemini], braveCapacity: { canAttempt: () => false, observe() {}, snapshot: () => undefined } });
+			const route = createSearchRouter({ providers: [primary, fallback === "brave" ? guarded(() => false) : gemini] });
 			for (const request of [{ query: "q" }, { query: "q", dateRange: { from: "2026-01-01" } }]) {
 				const ctx = context(undefined, []);
 				expect((await executeSearchPlan(route(request, ctx), request)).provider).toBe("exa");
@@ -120,7 +126,7 @@ describe("search backend policy", () => {
 	});
 	it("rechecks Brave availability at dispatch", async () => {
 		let allowed = true;
-		const route = createSearchRouter({ providers: [brave, exa], braveCapacity: { canAttempt: () => allowed, observe() {}, snapshot: () => undefined } });
+		const route = createSearchRouter({ providers: [guarded(() => allowed), exa] });
 		const plan = route({query:"q"}, context());
 		allowed = false;
 		expect(route({query:"q"}, context()).providers[0].id).toBe("exa");

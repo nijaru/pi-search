@@ -10,7 +10,7 @@ import type {
 	SearchResponse,
 	SearchResult,
 } from "./contracts";
-import { createProviderError, isProviderError } from "./errors";
+import { createProviderError } from "./errors";
 import { postJson, requireApiKey, httpSource, objectValue, optionalString, optionalTimestamp, type SearchHttpFetch } from "./provider-http";
 import { searchObjective, validateSearchRequest } from "./search";
 
@@ -186,13 +186,6 @@ export class ExaProvider implements Provider {
 			signal,
 			fetchImpl: this.fetchImpl,
 			maxResponseBytes: this.maxResponseBytes,
-		}).catch(error => {
-			if (!isProviderError(error) || error.provider !== "exa" || error.status !== 402 || error.usage !== undefined) throw error;
-			throw createProviderError({
-				provider: "exa", kind: "rateLimit", message: "Exa search requires additional credits (HTTP 402)",
-				status: 402, retryable: false, fallbackSafe: true,
-				requestId: error.requestId, rateLimits: error.rateLimits, retryAfterMs: error.retryAfterMs,
-			});
 		});
 		const response = normalizeExaResponse(result.payload, normalized, result);
 		return { ...response, appliedOptions: plan.appliedOptions };
