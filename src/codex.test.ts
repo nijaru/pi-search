@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { buildCodexRequest, CODEX_SEARCH_ENDPOINT, CodexProvider } from "./codex";
 import type { ProviderContext } from "./contracts";
+import { executeSearch } from "./search";
 
 function context(token = "test-token"): ProviderContext {
 	return {
@@ -28,6 +29,21 @@ function response(body: unknown): Response {
 }
 
 describe("CodexProvider", () => {
+	it("retains a cited duplicate's reference and evidence before applying the result limit", async () => {
+		const url = "https://example.com/cited";
+		const provider = new CodexProvider({ fetchImpl: async () => response({
+			output: "Answer cites turn0search1",
+			results: [
+				{ url: "https://example.com/other" },
+				{ url, title: "Cited" },
+				{ url, ref_id: "turn0search1", snippet: " ", text: "Evidence" },
+			],
+		}) });
+		const result = await executeSearch(provider, { query: "q", maxResults: 1 }, { context: context() });
+		expect(result.results).toMatchObject([{ url, title: "Cited", sourceId: "turn0search1", excerpt: "Evidence" }]);
+		expect(result.answer?.citations).toMatchObject([{ url, sourceId: "turn0search1" }]);
+	});
+
 	it("builds the official alpha/search request with supported controls", () => {
 		const plan = buildCodexRequest({
 			query: "latest OpenAI news",

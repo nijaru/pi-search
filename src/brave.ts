@@ -186,7 +186,7 @@ function objectValue(value: unknown, label: string): Record<string, unknown> {
 function optionalString(value: unknown, label: string, maxLength = 8_192): string | undefined {
 	if (value === undefined || value === null) return undefined;
 	if (typeof value !== "string") return malformed(`${label} is not a string`);
-	return value.slice(0, maxLength);
+	return value.trim() ? value.slice(0, maxLength) : undefined;
 }
 
 function optionalTimestamp(value: unknown, label: string): string | undefined {
@@ -217,7 +217,8 @@ function resultFromPayload(value: unknown, query: string): SearchResult {
 	const result = objectValue(value, "web.results[]") as BraveResultPayload;
 	const parsed = normalizedUrl(result.url);
 	const title = optionalString(result.title, "web.results[].title", 500);
-	const description = optionalString(result.description ?? result.snippet, "web.results[].description", 4_000);
+	const description = optionalString(result.description, "web.results[].description", 4_000)
+		?? optionalString(result.snippet, "web.results[].snippet", 4_000);
 	const publishedAt = optionalTimestamp(result.published ?? result.page_age, "web.results[].published");
 	return {
 		url: parsed.url,

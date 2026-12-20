@@ -103,7 +103,7 @@ function normalizeParallelResponse(payload: unknown, request: SearchRequest, met
 			continue;
 		}
 		const excerpts = Array.isArray(record.excerpts)
-			? record.excerpts.filter((item): item is string => typeof item === "string").slice(0, 3).join("\n")
+			? record.excerpts.filter((item): item is string => typeof item === "string" && item.trim().length > 0).slice(0, 3).join("\n")
 			: undefined;
 		results.push({
 			url: parsed.url,
@@ -118,7 +118,7 @@ function normalizeParallelResponse(payload: unknown, request: SearchRequest, met
 	if (discarded > 0 && results.length === 0) return malformed("results contained no parseable HTTP URLs");
 	return {
 		query: normalized.query,
-		results: results.slice(0, normalized.maxResults ?? 10),
+		results,
 		provider: "parallel",
 		appliedOptions: [],
 		warnings: discarded > 0 ? [{ code: "partial-results", message: `Parallel discarded ${discarded} malformed result entr${discarded === 1 ? "y" : "ies"}` }] : [],

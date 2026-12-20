@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { executeSearch } from "./search";
 import { createParallelProvider, type ParallelAdapterOptions } from "./parallel";
 
 const payload = {
@@ -15,6 +16,16 @@ function provider(options: Partial<ParallelAdapterOptions> = {}) {
 }
 
 describe("ParallelProvider", () => {
+	it("counts distinct eligible sources and nonblank excerpts against the limits", async () => {
+		const configured = provider({ fetchImpl: async () => response({ results: [
+			{ url: "https://example.org/a" },
+			{ url: "https://example.org/a", excerpts: ["", " ", "", "Evidence"] },
+			{ url: "https://example.org/b" },
+		] }) });
+		const result = await executeSearch(configured, { query: "q", maxResults: 2 });
+		expect(result.results).toMatchObject([{ excerpt: "Evidence" }, { url: "https://example.org/b" }]);
+	});
+
 	it("skips malformed entries without losing valid siblings", async () => {
 		const configured = provider({ fetchImpl: async () => response({ ...payload, results: [null, [], 1, { url: "bad" }, ...payload.results] }) });
 		const result = await configured.search({ query: "q", mode: "fresh" }, new AbortController().signal, {});

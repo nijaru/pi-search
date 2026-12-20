@@ -85,8 +85,11 @@ Use `mode: "fresh"` for a recency preference (not a live page refresh),
 
 Use `"x": {}` for an unrestricted X search; it is not a general web query.
 Use `native` with active xAI, `xai-x` for Grok X search, or `x` for the
-official X API. If publication dates cannot be verified locally, results
-carry a warning.
+official X API.
+
+Date bounds are inclusive. Use UTC calendar dates (`YYYY-MM-DD`) or timestamps
+with a timezone and at most three fractional digits. Results carry a warning
+when publication dates cannot be verified locally.
 
 ## Configuration
 

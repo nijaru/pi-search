@@ -17,7 +17,7 @@ import type {
 import { createProviderError, isProviderError } from "./errors";
 import { matchesNativeModel, modelAuthHeaders, resolveModelExecution, type ModelExecution } from "./model-selection";
 import { cancelResponseBody, readBoundedResponseText, ResponseBodyTooLargeError } from "./http";
-import { parseProviderRateLimits, retryAfterMsFromHeaders as parseRetryAfter } from "./provider-http";
+import { optionalString, parseProviderRateLimits, retryAfterMsFromHeaders as parseRetryAfter } from "./provider-http";
 import { validateSearchRequest } from "./search";
 import { normalizeSearchUrl } from "./search-cleanup";
 import { copySearchExcerpt, searchExcerpt } from "./search-excerpt";
@@ -145,10 +145,6 @@ function objectValue(value: unknown, label: string, provider: ProviderId = "open
 	return value as Record<string, unknown>;
 }
 
-function optionalString(value: unknown, maxLength = Number.POSITIVE_INFINITY): string | undefined {
-	return typeof value === "string" && value.trim().length > 0 ? value.slice(0, maxLength) : undefined;
-}
-
 function optionalTimestamp(value: unknown): string | undefined {
 	const candidate = optionalString(value, 100);
 	return candidate !== undefined && Number.isFinite(Date.parse(candidate)) ? candidate : undefined;
@@ -205,7 +201,8 @@ function candidateFromRecord(value: unknown, provider: ProviderId): SourceCandid
 	const sourceUrl = parsed.sourceUrl;
 	const sourcePageUrl = sourcePage !== undefined && sourcePage.url !== parsed.url ? sourcePage.url : undefined;
 	const title = optionalString(record.title ?? record.caption, MAX_SOURCE_TITLE_LENGTH);
-	const excerpt = optionalString(record.snippet ?? record.text ?? record.description ?? record.caption, MAX_SOURCE_EXCERPT_LENGTH);
+	const excerpt = optionalString(record.snippet, MAX_SOURCE_EXCERPT_LENGTH) ?? optionalString(record.text, MAX_SOURCE_EXCERPT_LENGTH)
+		?? optionalString(record.description, MAX_SOURCE_EXCERPT_LENGTH) ?? optionalString(record.caption, MAX_SOURCE_EXCERPT_LENGTH);
 	const publishedAt = optionalTimestamp(record.published_at ?? record.publishedDate ?? record.published_date);
 	const sourceId = optionalString(record.id ?? record.source_id ?? record.ref_id, MAX_SOURCE_ID_LENGTH);
 	return {

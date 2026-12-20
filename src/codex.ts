@@ -149,7 +149,8 @@ function sourceFromRecord(value: unknown, query: string): SearchResult | undefin
 	if (parsed === undefined || parsed.url.length > MAX_CODEX_SOURCE_LENGTH) return undefined;
 	const sourcePage = httpSource(record.source_website_url, "openai-codex");
 	const title = optionalString(record.title ?? record.caption, 500);
-	const excerpt = optionalString(record.snippet ?? record.text ?? record.description ?? record.caption, 4_000);
+	const excerpt = optionalString(record.snippet, 4_000) ?? optionalString(record.text, 4_000)
+		?? optionalString(record.description, 4_000) ?? optionalString(record.caption, 4_000);
 	const publishedAt = optionalString(record.published_at ?? record.published_date, 100);
 	const sourceId = optionalString(record.ref_id ?? record.id ?? record.source_id, 500);
 	return {
@@ -179,22 +180,25 @@ function normalizeCodexResponse(payload: unknown, request: SearchRequest): Searc
 	const answerText = optionalString(root.output, MAX_CODEX_ANSWER_LENGTH) ?? "";
 	const rawResults = Array.isArray(root.results) ? root.results : [];
 	const results: SearchResult[] = [];
-	const seen = new Set<string>();
+	const byUrl = new Map<string, SearchResult>();
 	for (const value of rawResults) {
 		const result = sourceFromRecord(value, normalized.query);
-		if (result !== undefined && !seen.has(result.url)) {
-			seen.add(result.url);
+		if (result !== undefined) {
+			if (!byUrl.has(result.url)) byUrl.set(result.url, result);
 			results.push(result);
 		}
 	}
-	const cited = new Set<string>();
+	const cited = new Map<string, SearchResult>();
 	for (const url of urlsFromText(answerText)) {
 		const parsed = httpSource(url, "openai-codex");
 		if (parsed === undefined) continue;
-		cited.add(parsed.url);
-		if (seen.has(parsed.url)) continue;
-		seen.add(parsed.url);
-		results.push({ url: parsed.url, domain: parsed.domain, provider: "openai-codex", searchQuery: normalized.query });
+		let result = byUrl.get(parsed.url);
+		if (!result) {
+			result = { url: parsed.url, domain: parsed.domain, provider: "openai-codex", searchQuery: normalized.query };
+			byUrl.set(parsed.url, result);
+			results.push(result);
+		}
+		cited.set(parsed.url, result);
 	}
 	const requestId = optionalString(root.id, 500);
 	const rawUsage = root.usage !== null && typeof root.usage === "object" && !Array.isArray(root.usage)
@@ -205,12 +209,13 @@ function normalizeCodexResponse(payload: unknown, request: SearchRequest): Searc
 	const byRef = new Map(results.flatMap((result) => result.sourceId === undefined ? [] : [[result.sourceId, result] as const]));
 	for (const ref of answerText.matchAll(/\bturn\d+(?:search|image)\d+\b/g)) {
 		const result = byRef.get(ref[0]);
-		if (result !== undefined) cited.add(result.url);
+		if (result !== undefined) cited.set(result.url, result);
 	}
-	const citations = results.filter((result) => cited.has(result.url)).map(({ url, title, sourceId }) => ({ url, title, sourceId }));
+	const citations = [...cited.values()].map(({ url, title, sourceId }) => ({ url, title, sourceId }));
 	const answer = normalized.answerMode !== "evidence" && answerText.length > 0 && citations.length > 0
 		? { text: answerText, contentTrust: "untrusted" as const, provider: "openai-codex" as const, citations }
 		: undefined;
+	if (answer) results.sort((a, b) => Number(cited.has(b.url)) - Number(cited.has(a.url)));
 	return {
 		query: normalized.query,
 		results,

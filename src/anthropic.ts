@@ -252,7 +252,7 @@ function normalizeEvidence(payload: unknown, request: SearchRequest): SearchResp
 				}
 				// Result items carry opaque encrypted content for multi-turn use;
 				// only human-readable snippet/text fields become excerpts.
-				const excerpt = optionalString(item.snippet ?? item.text, 4_000);
+				const excerpt = optionalString(item.snippet, 4_000) ?? optionalString(item.text, 4_000);
 				merge({ ...candidate, ...searchExcerpt(excerpt, "provider-text") });
 			}
 			continue;

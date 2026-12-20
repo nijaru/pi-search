@@ -52,7 +52,7 @@ describe("BraveProvider", () => {
 			{
 				web: {
 					results: [
-						{ title: "Allowed", url: "https://docs.example.com/a", description: "A snippet", published: "2025-04-02" },
+						{ title: "Allowed", url: "https://docs.example.com/a", description: " ", snippet: "A snippet", published: "2025-04-02" },
 						{ title: "Outside", url: "https://other.example/a", description: "Drop me" },
 						{ title: "Blocked", url: "https://blocked.example/a", description: "Drop me too" },
 					],
