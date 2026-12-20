@@ -6,7 +6,7 @@ import extension from "./index";
 import type { WebSearchTool } from "./search-tool";
 
 const envNames = [
-	"PI_CODING_AGENT_DIR", "BRAVE_API_KEY", "EXA_API_KEY", "DEEPSEEK_API_KEY", "PARALLEL_API_KEY",
+	"PI_CODING_AGENT_DIR", "BRAVE_API_KEY", "EXA_API_KEY", "EXA_WORK_API_KEY", "DEEPSEEK_API_KEY", "PARALLEL_API_KEY",
 	"X_API_BEARER_TOKEN", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "PI_SEARCH_CLOUDFLARE_PROVIDER",
 	"PI_SEARCH_ALLOW_METERED",
 	"PI_SEARCH_CLOUDFLARE_GATEWAY_ID", "PI_SEARCH_CLOUDFLARE_BYOK_ALIAS",
@@ -41,6 +41,12 @@ describe("extension registration", () => {
 	let dir: string;
 	let previous: (string | undefined)[];
 	let previousFetch: typeof fetch;
+
+	async function configure(...providers: (string | { provider: string; credential: string })[]) {
+		await mkdir(join(dir, "pi-search"), { recursive: true });
+		await writeFile(join(dir, "pi-search", "config.json"), JSON.stringify({ search: { providers } }));
+	}
+
 	beforeEach(async () => {
 		previousFetch = globalThis.fetch;
 		globalThis.fetch = (async () => { throw new Error("Unexpected network request in registration test"); }) as unknown as typeof fetch;
@@ -76,7 +82,7 @@ describe("extension registration", () => {
 	});
 
 	it("does not execute configured commands at registration or X status", async () => {
-		await mkdir(join(dir, "pi-search"));
+		await configure("exa/lite");
 		await writeFile(join(dir, "pi-search", "credentials.json"), JSON.stringify({ EXA_API_KEY: "!exit 7" }));
 		const { xCommand, shutdown } = await register();
 		const notices: string[] = [];
@@ -99,8 +105,7 @@ describe("extension registration", () => {
 			keys.push(new Headers(init.headers).get("x-api-key")!);
 			return Response.json({ results: [{ url: "https://example.com/", title: "Example" }] });
 		}) as unknown as typeof fetch;
-		process.env.PI_SEARCH_PROVIDER = "exa";
-		process.env.PI_SEARCH_FALLBACK_PROVIDERS = "";
+		await configure("exa/lite", "brave");
 		const { search, shutdown } = await register();
 		process.env.EXA_API_KEY = "changed-after-load";
 		await Promise.all([search(), search()]);
@@ -115,19 +120,53 @@ describe("extension registration", () => {
 		expect(keys).toHaveLength(3);
 	});
 
-	it("permits a named fallback after pre-dispatch credential-command failure without weakening explicit selection", async () => {
+	it("uses only the named Exa key and never resolves or substitutes the default credential", async () => {
+		await configure({ provider: "exa/lite", credential: "EXA_WORK_API_KEY" });
+		process.env.EXA_API_KEY = "personal-key";
+		const script = join(dir, "personal.cjs");
+		await writeFile(script, 'require("node:fs").writeFileSync("resolved-personal", "1"); process.stdout.write("personal-key");');
+		await writeFile(join(dir, "pi-search", "credentials.json"), JSON.stringify({ EXA_API_KEY: `!${quote(process.execPath)} ${quote(script)}` }));
+		const keys: (string | null)[] = [];
+		globalThis.fetch = (async (_url: unknown, init: RequestInit) => {
+			keys.push(new Headers(init.headers).get("x-api-key"));
+			expect(JSON.parse(String(init.body)).type).toBe("lite");
+			return Response.json({ results: [{ url: "https://example.com/" }] });
+		}) as unknown as typeof fetch;
+		const missing = await register();
+		await expect(missing.search()).rejects.toMatchObject({ code: "WEB_SEARCH_PROVIDER_UNAVAILABLE" });
+		expect(keys).toEqual([]);
+		process.env.EXA_WORK_API_KEY = "work-key";
+		await (await register()).search();
+		expect(keys).toEqual(["work-key"]);
+		await expect(readFile(join(dir, "resolved-personal"))).rejects.toMatchObject({ code: "ENOENT" });
+	});
+
+	it("advances from a budget rejection to a second explicit binding of the same product", async () => {
+		await configure({ provider: "exa/lite", credential: "EXA_WORK_API_KEY" }, "exa/lite");
+		process.env.EXA_WORK_API_KEY = "work";
+		process.env.EXA_API_KEY = "personal";
+		const keys: (string | null)[] = [];
+		globalThis.fetch = (async (_url: unknown, init: RequestInit) => {
+			keys.push(new Headers(init.headers).get("x-api-key"));
+			return keys.length === 1 ? new Response(null, { status: 402 })
+				: Response.json({ results: [{ url: "https://example.com/" }] });
+		}) as unknown as typeof fetch;
+		await (await register()).search();
+		expect(keys).toEqual(["work", "personal"]);
+	});
+
+	it("continues after credential-command failure only when another provider is listed", async () => {
 		await mkdir(join(dir, "pi-search"));
 		await writeFile(join(dir, "pi-search", "credentials.json"), JSON.stringify({ EXA_API_KEY: "!exit 7" }));
 		process.env.DEEPSEEK_API_KEY = "test-fallback-key";
-		process.env.PI_SEARCH_PROVIDER = "exa";
-		process.env.PI_SEARCH_FALLBACK_PROVIDERS = "deepseek";
+		await configure("exa/auto", "deepseek");
 		let calls = 0;
 		globalThis.fetch = (async () => { calls++; return Response.json({ results: [{ url: "https://example.com/", snippet: "Evidence" }] }); }) as unknown as typeof fetch;
 		const { tools } = await register();
 		const response = await tools.get("web_search")!.execute("call", { query: "q" }, undefined, undefined, {} as never);
 		expect(response.details).toMatchObject({ provider: "deepseek", attemptedProviders: ["exa", "deepseek"] });
 		expect(calls).toBe(1);
-		process.env.PI_SEARCH_FALLBACK_PROVIDERS = "";
+		await configure("exa/auto");
 		await expect((await register()).search()).rejects.toMatchObject({ code: "WEB_SEARCH_AUTH", fallbackSafe: true });
 		expect(calls).toBe(1);
 	});
@@ -136,7 +175,7 @@ describe("extension registration", () => {
 		await mkdir(join(dir, "pi-search"));
 		await writeFile(join(dir, "pi-search", "credentials.json"), JSON.stringify({ PARALLEL_API_KEY: "!exit 7", DEEPSEEK_API_KEY: "!exit 7" }));
 		process.env.EXA_API_KEY = "test-key";
-		process.env.PI_SEARCH_FALLBACK_PROVIDERS = "parallel,deepseek,exa";
+		await configure("parallel/fast", "deepseek", "exa/auto");
 		let calls = 0;
 		globalThis.fetch = (async (url: unknown) => {
 			expect(String(url)).toBe("https://api.exa.ai/search");
@@ -160,7 +199,7 @@ describe("extension registration", () => {
 			requests.push({ url: String(url), authorization: new Headers(init.headers).get("authorization"), body: JSON.parse(String(init.body)) });
 			return Response.json({ items: [{ url: "https://example.com/", title: "Example" }] });
 		}) as unknown as typeof fetch;
-		process.env.PI_SEARCH_PROVIDER = "cloudflare";
+		await configure("cloudflare");
 		const { search } = await register();
 		for (const key of ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "PI_SEARCH_CLOUDFLARE_PROVIDER", "PI_SEARCH_CLOUDFLARE_GATEWAY_ID", "PI_SEARCH_CLOUDFLARE_BYOK_ALIAS"]) process.env[key] = "changed";
 		await search();
@@ -173,8 +212,7 @@ describe("extension registration", () => {
 
 	it("retains Brave quota observations across calls and resets them only on a new extension instance", async () => {
 		process.env.BRAVE_API_KEY = "test-key";
-		process.env.PI_SEARCH_PROVIDER = "brave";
-		process.env.PI_SEARCH_FALLBACK_PROVIDERS = "";
+		await configure("brave");
 		let requests = 0;
 		globalThis.fetch = (async () => {
 			requests++;
@@ -193,7 +231,7 @@ describe("extension registration", () => {
 	});
 
 	it("honors a configured Codex override independently of chat and preserves resolved routing/auth", async () => {
-		process.env.PI_SEARCH_PROVIDER = "openai-codex";
+		await configure("openai-codex");
 		const models = [
 			{ id: "search-model", provider: "openai-codex", api: "openai-codex-responses", baseUrl: "https://catalog.invalid/backend-api/codex" },
 			{ id: "pinned-model", provider: "openai-codex", api: "openai-codex-responses", baseUrl: "https://catalog.invalid/backend-api/codex" },
@@ -215,11 +253,6 @@ describe("extension registration", () => {
 			expect(result.details?.answer).toBeUndefined();
 		}
 		expect(requests).toEqual(Array.from({ length: 3 }, () => ({ url: "https://resolved.example/backend-api/codex/alpha/search", model: "search-model", authorization: "Bearer explicit-test-token" })));
-		process.env.PI_SEARCH_PROVIDER = "openai-codex";
-		process.env.PI_SEARCH_MODEL = "pinned-model";
-		const pinned = await register();
-		await pinned.tools.get("web_search")!.execute("call", { query: "q" }, undefined, undefined, { modelRegistry } as never);
-		expect(requests.at(-1)?.model).toBe("pinned-model");
 	});
 
 	it.each([true, false])("keeps Codex usage when usable results are present: %s", async hasSources => {
@@ -249,7 +282,6 @@ describe("extension registration", () => {
 	});
 
 	it("tracks active authentication per call instead of routing API GPT, Gemini, or Grok through a cached Codex login", async () => {
-		process.env.PI_SEARCH_FALLBACK_PROVIDERS = "";
 		const models = [
 			{ id: "gpt-subscription", provider: "openai-codex", api: "openai-codex-responses", baseUrl: "https://subscription.example/backend-api/codex" },
 			{ id: "gpt-api", provider: "openai", api: "openai-responses", baseUrl: "https://api.example/v1" },
@@ -257,7 +289,6 @@ describe("extension registration", () => {
 			{ id: "grok-chat", provider: "xai", api: "openai-responses", baseUrl: "https://xai.example/v1" },
 			{ id: "gpt-5-pro", provider: "openai", api: "openai-responses", baseUrl: "https://api.example/v1" },
 		];
-		process.env.PI_SEARCH_FALLBACK_PROVIDERS = "";
 		const urls: string[] = [];
 		const authModels: string[] = [];
 		const authIds: string[] = [];
@@ -308,7 +339,7 @@ describe("extension registration", () => {
 
 	it.each([0, 0.007])("reports Exa's billed total of %d USD to Pi", async (costUsd) => {
 		process.env.EXA_API_KEY = "test-key";
-		process.env.PI_SEARCH_PROVIDER = "exa";
+		await configure("exa/auto");
 		globalThis.fetch = (async () => Response.json({ costDollars: { total: costUsd }, results: [{ url: "https://example.com/" }] })) as unknown as typeof fetch;
 		const result = await (await register()).search();
 		expect(result.usage?.cost).toMatchObject({ total: costUsd, totalFromProvider: true });
@@ -316,7 +347,7 @@ describe("extension registration", () => {
 
 	it("skips xAI web search before auth when its domain limit cannot satisfy the request", async () => {
 		process.env.EXA_API_KEY = "test-key";
-		process.env.PI_SEARCH_FALLBACK_PROVIDERS = "exa";
+		await configure("native", "exa/auto");
 		const model = { id: "grok-chat", provider: "xai", api: "openai-responses", baseUrl: "https://xai.example/v1" };
 		const domains = Array.from({ length: 6 }, (_, i) => `example${i}.com`);
 		const modelRegistry = {
@@ -334,14 +365,14 @@ describe("extension registration", () => {
 		const ctx = { model, modelRegistry } as never;
 		const result = await search.execute("auto", args, undefined, undefined, ctx);
 		expect(result.details).toMatchObject({ provider: "exa", attemptedProviders: ["exa"] });
-		process.env.PI_SEARCH_PROVIDER = "xai";
+		await configure("xai");
 		const pinned = await register();
 		await expect(pinned.tools.get("web_search")!.execute("pinned", args, undefined, undefined, ctx)).rejects.toThrow(/up to 5/);
 	});
 
 	it("keeps native Claude evidence and usage rather than falling back after a later hosted search error", async () => {
 		process.env.EXA_API_KEY = "fallback-key";
-		process.env.PI_SEARCH_FALLBACK_PROVIDERS = "exa";
+		await configure("native", "exa/auto");
 		const model = { id: "claude-chat", provider: "anthropic", api: "anthropic-messages", baseUrl: "https://catalog.invalid" };
 		let calls = 0;
 		globalThis.fetch = (async (url: unknown, init: RequestInit) => {
@@ -369,7 +400,7 @@ describe("extension registration", () => {
 	});
 
 	it("falls back from unsupported Anthropic subscription auth before making a native paid request", async () => {
-		process.env.PI_SEARCH_FALLBACK_PROVIDERS = "brave";
+		await configure("native", "brave");
 		process.env.BRAVE_API_KEY = "test-key";
 		const selected = { id: "claude-chat", provider: "anthropic", api: "anthropic-messages", baseUrl: "https://api.anthropic.com" };
 		const calls: string[] = [];
@@ -385,7 +416,7 @@ describe("extension registration", () => {
 		expect(calls).toHaveLength(1);
 	});
 
-	it("keeps automatic fallback within spending permission and honors an explicit ordered allowlist", async () => {
+	it("stops after native auth failure by default and falls back only in configured order", async () => {
 		process.env.EXA_API_KEY = "test-exa";
 		const calls: string[] = [];
 		globalThis.fetch = (async (url: unknown) => {
@@ -396,11 +427,10 @@ describe("extension registration", () => {
 		}) as unknown as typeof fetch;
 		const selected = { id: "search-model", provider: "openai-codex", api: "openai-codex-responses", baseUrl: "https://chatgpt.example/backend-api/codex" };
 		const ctx = { model: selected, modelRegistry: { getAvailable: () => [selected], find: () => selected, getApiKeyAndHeaders: async () => ({ ok: true as const, apiKey: "test-token" }) } } as never;
-		process.env.PI_SEARCH_FALLBACK_PROVIDERS = "";
 		const initial = await register();
 		await expect(initial.tools.get("web_search")!.execute("call", { query: "q" }, undefined, undefined, ctx)).rejects.toMatchObject({ code: "WEB_SEARCH_AUTH" });
 		expect(calls).toHaveLength(1);
-		process.env.PI_SEARCH_FALLBACK_PROVIDERS = "exa";
+		await configure("native", "exa/auto");
 		const configured = await register();
 		const result = await configured.tools.get("web_search")!.execute("call", { query: "q" }, undefined, undefined, ctx);
 		expect(calls).toHaveLength(3);
@@ -409,7 +439,7 @@ describe("extension registration", () => {
 	});
 
 	it("searches through Firecrawl without using cached paid credentials or forwarding authorization", async () => {
-		process.env.PI_SEARCH_ALLOW_METERED = "0";
+		await configure("firecrawl");
 		process.env.BRAVE_API_KEY = "test-key";
 		process.env.EXA_API_KEY = "test-key";
 		globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
@@ -423,7 +453,8 @@ describe("extension registration", () => {
 		expect(result.details).toMatchObject({ provider: "firecrawl", attemptedProviders: ["firecrawl"], results: [{ url: "https://example.com/", excerpt: "Evidence", excerptKind: "provider-excerpt" }] });
 	});
 
-	it("uses domain-filtered keyless search and automatically falls back to configured Exa on quota refusal", async () => {
+	it("uses domain-filtered keyless search and falls back to listed Exa on quota refusal", async () => {
+		await configure("firecrawl", "exa/auto");
 		process.env.EXA_API_KEY = "test-key";
 		process.env.BRAVE_API_KEY = "unused-key";
 		let firecrawlCalls = 0;
@@ -454,11 +485,9 @@ describe("extension registration", () => {
 		expect(exaCalls).toBe(2);
 	});
 
-	it("honors explicit metered opt-out even with a custom fallback list", async () => {
+	it("skips unavailable entries and never adds unlisted alternatives on quota refusal", async () => {
 		process.env.EXA_API_KEY = "test-key";
-		process.env.PI_SEARCH_FALLBACK_PROVIDERS = "firecrawl,exa";
-		await mkdir(join(dir, "pi-search"));
-		await writeFile(join(dir, "pi-search", "config.json"), JSON.stringify({ search: { allowMetered: false } }));
+		await configure("brave", "firecrawl");
 		let calls = 0;
 		globalThis.fetch = (async (url: unknown) => {
 			calls++;
@@ -468,22 +497,45 @@ describe("extension registration", () => {
 		const { search } = await register();
 		await expect(search()).rejects.toMatchObject({ code: "WEB_SEARCH_RATE_LIMIT" });
 		expect(calls).toBe(1);
-		process.env.PI_SEARCH_ALLOW_METERED = "1";
-		globalThis.fetch = (async (url: unknown) => {
-			if (String(url) === "https://api.firecrawl.dev/v2/search") return new Response("quota", { status: 402 });
-			expect(String(url)).toBe("https://api.exa.ai/search");
-			return Response.json({ results: [{ url: "https://example.com/" }] });
-		}) as unknown as typeof fetch;
-		expect((await (await register()).search()).details?.provider).toBe("exa");
 	});
 
-	it("rejects invalid or unavailable installation preferences before registering tools", async () => {
-		for (const [name, value] of [["PI_SEARCH_ALLOW_METERED", "invalid"], ["PI_SEARCH_PROVIDER", "unknown"], ["PI_SEARCH_PROVIDER", "exa"], ["PI_SEARCH_FALLBACK_PROVIDERS", "unknown"], ["PI_SEARCH_MODEL", "unqualified"]]) {
+	it("never infers web or X alternatives from credentials without an active model", async () => {
+		process.env.EXA_API_KEY = "test-key";
+		process.env.X_API_BEARER_TOKEN = "test-token";
+		let calls = 0;
+		globalThis.fetch = (async () => { calls++; return new Response(null, { status: 401 }); }) as unknown as typeof fetch;
+		const { search, tools } = await register();
+		await expect(search()).rejects.toMatchObject({ code: "WEB_SEARCH_PROVIDER_UNAVAILABLE" });
+		const ctx = { modelRegistry: { getAvailable: () => [] } } as never;
+		await expect(tools.get("web_search")!.execute("x", { query: "q", x: {} }, undefined, undefined, ctx)).rejects.toThrow();
+		expect(calls).toBe(0);
+	});
+
+	it("registers unavailable providers and fails only when called", async () => {
+		await configure("native", "exa/lite", "parallel/advanced", "parallel/basic", "x", "xai-x", "brave");
+		const { search } = await register();
+		await expect(search()).rejects.toMatchObject({ code: "WEB_SEARCH_PROVIDER_UNAVAILABLE" });
+	});
+
+	it("rejects legacy routing environment variables", async () => {
+		for (const [name, value] of [["PI_SEARCH_ALLOW_METERED", "1"], ["PI_SEARCH_PROVIDER", "brave"], ["PI_SEARCH_FALLBACK_PROVIDERS", "firecrawl"], ["PI_SEARCH_MODEL", "openai/gpt-5"]]) {
 			process.env[name] = value;
-			let registered = false;
-			await expect(extension({ registerTool() { registered = true; } } as never)).rejects.toThrow();
-			expect(registered).toBe(false);
+			await expect(register()).rejects.toThrow();
 			delete process.env[name];
+		}
+	});
+
+	it("rejects invalid lists and legacy search keys before registering tools", async () => {
+		await mkdir(join(dir, "pi-search"));
+		for (const search of [
+			{ providers: [] }, { providers: "native" }, { providers: ["unknown"] },
+			{ providers: ["exa"] }, { providers: ["parallel"] },
+			{ primary: "brave" }, { executionModel: "openai/gpt-5" }, { fallbacks: ["brave"] }, { allowMetered: false },
+		]) {
+			await writeFile(join(dir, "pi-search", "config.json"), JSON.stringify({ search }));
+			let registered = false;
+			await expect(extension({ on() {}, registerCommand() {}, registerTool() { registered = true; } } as never)).rejects.toThrow();
+			expect(registered).toBe(false);
 		}
 	});
 

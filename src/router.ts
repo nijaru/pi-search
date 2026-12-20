@@ -1,5 +1,5 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { Provider, ProviderContext, ProviderId, SearchProviderHintId, SearchPlan, SearchRequest } from "./contracts";
+import type { Provider, ProviderContext, ProviderError, ProviderId, SearchBackend, SearchPlan, SearchRequest } from "./contracts";
 import { createProviderError, isProviderError } from "./errors";
 import type { BraveCapacityTracker } from "./brave";
 import { validateSearchRequest } from "./search";
@@ -7,13 +7,8 @@ import { supportsOpenAISearchModel } from "./openai";
 import { activeNativeBackend, isNativeBackend, matchesNativeModel } from "./model-selection";
 
 export interface SearchRouterOptions {
-	readonly providers: readonly Provider[];
-	readonly primary?: SearchProviderHintId;
-	readonly executionModel?: string;
-	/** Explicit ordered allowlist replaces defaults; empty disables alternatives. */
-	readonly fallbacks?: readonly SearchProviderHintId[];
-	/** Defaults true. Applies only to alternatives, not the selected primary. */
-	readonly allowMetered?: boolean;
+	readonly providers: readonly (Provider | "native")[];
+	readonly native?: readonly Provider[];
 	readonly braveCapacity?: BraveCapacityTracker;
 }
 
@@ -45,12 +40,12 @@ function unsupportedConstraint(provider: Provider, request: SearchRequest): stri
 	return undefined;
 }
 
-function activeBackend(context: ExtensionContext, request: SearchRequest): SearchProviderHintId | undefined {
+function activeBackend(context: ExtensionContext, request: SearchRequest): SearchBackend | undefined {
 	const id = context.model === undefined ? undefined : activeNativeBackend(context.model);
 	return id === "xai" && request.social !== undefined ? "xai-x" : id;
 }
 
-function hasModel(id: SearchProviderHintId, context: ExtensionContext, modelId?: string): boolean {
+function hasModel(id: ProviderId, context: ExtensionContext, modelId?: string): boolean {
 	if (!isNativeBackend(id)) return true;
 	return context.modelRegistry.getAvailable().some(model =>
 		(modelId === undefined || model.id === modelId) && (id === "openai"
@@ -59,90 +54,63 @@ function hasModel(id: SearchProviderHintId, context: ExtensionContext, modelId?:
 }
 
 export function createSearchRouter(options: SearchRouterOptions): SearchProviderResolver {
-	const providers = new Map(options.providers.map(provider => [provider.id, provider]));
-	if (providers.size !== options.providers.length) throw new Error("Search providers must have unique identities");
-	if (options.primary !== undefined && !providers.has(options.primary)) throw new Error(`Search provider ${options.primary} is not configured or enabled`);
-	if (options.executionModel !== undefined && (options.primary === undefined || !isNativeBackend(options.primary))) throw new Error("PI_SEARCH_MODEL requires an explicit model-mediated PI_SEARCH_PROVIDER");
-	const braveAllowed = () => options.braveCapacity?.canAttempt() !== false;
-
+	const native = new Map(options.native?.map(p => [p.id, p]));
 	return (raw, context) => {
 		const request = validateSearchRequest(raw);
-		if (request.executionModel !== undefined && (request.providerHint === undefined || request.providerHint === "native")) unavailable("executionModel requires an explicit model-mediated provider hint");
-
-		const eligibilityError = (id: SearchProviderHintId, modelId?: string, call: SearchRequest = request): ReturnType<typeof createProviderError> | undefined => {
-			const fail = (message: string) => createProviderError({ provider: id, kind: "unavailable", fallbackSafe: true, message, retryable: false });
-			const provider = providers.get(id);
-			if (provider === undefined) return fail(`Search provider ${id} is not configured or enabled`);
-			const unsupported = unsupportedConstraint(provider, modelId === undefined ? call : { ...call, executionModel: modelId });
-			if (unsupported !== undefined) return fail(`${id} cannot satisfy the requested ${unsupported}`);
-			try { provider.validateRequest?.(modelId === undefined ? call : { ...call, executionModel: modelId }); }
+		const candidates: Provider[] = [];
+		const rejections: string[] = [];
+		let quota: ProviderError | undefined;
+		const selected = new Set<ProviderId>();
+		for (const route of options.providers) {
+			const active = route === "native" ? activeBackend(context, request) : undefined;
+			const provider = route === "native" ? active && native.get(active) : route;
+			if (!provider) continue;
+			const { id } = provider;
+			if (!request.social && (id === "x" || id === "xai-x")) continue;
+			const registry = provider.profile.auth === "modelRegistry";
+			if (registry && selected.has(id)) continue;
+			const modelId = active && !(active === "openai" && !supportsOpenAISearchModel(context.model!))
+				? context.model?.id : undefined;
+			const bind = (call: SearchRequest) => modelId === undefined ? call : { ...call, executionModel: modelId };
+			const call = bind(request);
+			const unsupported = unsupportedConstraint(provider, call);
+			if (unsupported) {
+				rejections.push(`${id} cannot satisfy the requested ${unsupported}`);
+				continue;
+			}
+			try { provider.validateRequest?.(call); }
 			catch (error) {
 				if (!isProviderError(error) || (error.kind !== "unsupported" && error.kind !== "badRequest")) throw error;
-				return createProviderError({ provider: id, kind: error.kind, message: error.message, fallbackSafe: true, retryable: false });
+				rejections.push(error.message);
+				continue;
 			}
-			if (!hasModel(id, context, modelId)) return fail(`No available ${id} search model${modelId === undefined ? "" : ` matching ${modelId}`}`);
-			if (id === "brave" && !braveAllowed()) {
-				return createProviderError({ provider: id, kind: "rateLimit", fallbackSafe: true, retryable: true,
-					message: "Brave quota window is exhausted", rateLimits: options.braveCapacity?.snapshot() });
+			function checkAvailability() {
+				if (registry && !hasModel(id, context, modelId)) unavailable(`No available ${id} search model`, id);
+				if (id === "brave" && options.braveCapacity?.canAttempt() === false) {
+					throw createProviderError({ provider: id, kind: "rateLimit", fallbackSafe: true, retryable: true,
+						message: "Brave quota window is exhausted", rateLimits: options.braveCapacity.snapshot() });
+				}
 			}
-		};
-		const rejections: string[] = [];
-		const eligible = (id: SearchProviderHintId, modelId?: string): boolean => {
-			const error = eligibilityError(id, modelId);
-			if (error !== undefined && providers.has(id)) rejections.push(error.message);
-			return error === undefined;
-		};
-		const bind = (id: SearchProviderHintId, modelId?: string): Provider => ({
-			...providers.get(id)!,
-			search: (call, signal, execution: ProviderContext) => {
-				// Quota and registry availability may change after planning.
-				const error = eligibilityError(id, modelId, call);
-				if (error !== undefined) throw error;
-				const provider = providers.get(id)!;
-				return provider.search(modelId === undefined ? call : { ...call, executionModel: modelId }, signal,
-					provider.profile.auth === "modelRegistry" ? { modelRegistry: execution.modelRegistry, deadline: execution.deadline } : execution);
-			},
-		});
-		const strict = (id: SearchProviderHintId, modelId?: string): Provider => {
-			const error = eligibilityError(id, modelId);
-			if (error !== undefined) throw error;
-			return bind(id, modelId);
-		};
-
-		// Dedicated search credentials are intentional search configuration.
-		// Unrelated chat logins and gateways require an explicit selection.
-		const defaults: readonly SearchProviderHintId[] = request.social !== undefined
-			? ["x"]
-			: ["firecrawl", "exa", "deepseek", "brave", "parallel"];
-		const alternatives = (options.fallbacks ?? defaults).filter(id => {
-			if (options.allowMetered === false && id !== "firecrawl") return false;
-			if (request.social === undefined && (id === "x" || id === "xai-x")) return false;
-			return true;
-		});
-		const active = activeBackend(context, request);
-		if (request.providerHint !== undefined) {
-			const id = request.providerHint === "native" ? activeBackend(context, request) : request.providerHint as SearchProviderHintId;
-			if (id === undefined) unavailable("Native search requires an active supported grounded model");
-			const configured = id === options.primary;
-			if (id !== active && !configured && !alternatives.includes(id)) unavailable(`Search provider ${id} is not admitted by user configuration`, id);
-			return { providers: [strict(id, request.providerHint === "native" ? context.model!.id : request.executionModel)] };
-		}
-
-		const preferred = options.primary === "xai" && request.social !== undefined ? "xai-x" : options.primary ?? active;
-		const modelId = options.primary !== undefined ? options.executionModel
-			: active === "openai" && !supportsOpenAISearchModel(context.model!) ? undefined : context.model?.id;
-		const candidates: Provider[] = [];
-		if (options.primary !== undefined) candidates.push(strict(preferred!, modelId));
-		else if (preferred !== undefined && eligible(preferred, modelId)) candidates.push(bind(preferred, modelId));
-
-		const seen = new Set(candidates.map(provider => provider.id));
-		for (const id of alternatives) {
-			if (seen.has(id)) continue;
-			seen.add(id);
-			if (eligible(id)) candidates.push(bind(id));
+			try { checkAvailability(); }
+			catch (error) {
+				if (!isProviderError(error)) throw error;
+				if (error.kind === "rateLimit") quota = error;
+				rejections.push(error.message);
+				continue;
+			}
+			if (registry) selected.add(id);
+			candidates.push({
+				...provider,
+				search(call, signal, execution: ProviderContext) {
+					checkAvailability();
+					return provider.search(bind(call), signal, registry
+						? { modelRegistry: execution.modelRegistry, deadline: execution.deadline } : execution);
+				},
+			});
 		}
 		const [first, ...rest] = candidates;
-		if (first === undefined) unavailable(`No eligible search provider; check authentication, requested constraints, and search spending policy${rejections.length === 0 ? "" : `: ${rejections.join("; ")}`}`);
+		if (!first && quota) throw quota;
+		if (!first) unavailable(`No eligible search provider; check search.providers, credentials and constraints${rejections.length ? ": " + rejections.join("; ") : ""}`);
 		return { providers: [first, ...rest] };
 	};
 }

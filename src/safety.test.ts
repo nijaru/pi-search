@@ -87,7 +87,7 @@ test("Codex accepts header-only auth and preserves explicit account identity", a
 
 test("configured Anthropic search respects its domain-filter combination", () => {
 	const providers = [new AnthropicProvider(), adapter(async () => evidence)];
-	const route = createSearchRouter({ providers, primary: "anthropic" });
+	const route = createSearchRouter({ providers: [providers[0]!] });
 	const ctx = { ...context, modelRegistry: { getAvailable: () => [context.model] } } as never;
 	expect(route({ query: "q", domains: { include: ["example.com"] } }, ctx).providers[0].id).toBe("anthropic");
 	const request = { query: "q", domains: { include: ["example.com"], exclude: ["blocked.example.com"] } };

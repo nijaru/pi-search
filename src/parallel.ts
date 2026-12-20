@@ -18,7 +18,10 @@ import { searchExcerpt } from "./search-excerpt";
 export const PARALLEL_SEARCH_ENDPOINT = "https://api.parallel.ai/v1/search";
 export const DEFAULT_PARALLEL_RESPONSE_BYTES = 4 * 1024 * 1024;
 
+export type ParallelProduct = "fast" | "basic" | "advanced";
+
 export interface ParallelAdapterOptions {
+	readonly product?: ParallelProduct;
 	readonly apiKey?: string;
 	readonly endpoint?: string;
 	readonly fetchImpl?: SearchHttpFetch;
@@ -46,7 +49,7 @@ export interface ParallelRequestPlan {
 	readonly warnings: readonly SearchWarning[];
 }
 
-export function buildParallelRequest(request: SearchRequest): ParallelRequestPlan {
+export function buildParallelRequest(request: SearchRequest, product: ParallelProduct = "fast"): ParallelRequestPlan {
 	const normalized = validateSearchRequest(request);
 	if (normalized.social !== undefined) {
 		throw createProviderError({ provider: "parallel", kind: "unsupported", message: "Parallel Search does not expose dedicated social/X constraints", retryable: false });
@@ -62,7 +65,7 @@ export function buildParallelRequest(request: SearchRequest): ParallelRequestPla
 	}
 	const warnings: SearchWarning[] = [];
 	if (normalized.mode === "fresh") {
-		warnings.push({ code: "unsupported-option", option: "mode", message: "Parallel Search can prioritize current sources but this request does not impose a date cutoff" });
+		warnings.push({ code: "unsupported-option", option: "mode", message: `Parallel ${product} does not apply a separate ${normalized.mode} ranking hint` });
 	}
 	const maxResults = normalized.maxResults ?? 10;
 	const sourcePolicy = {
@@ -70,21 +73,14 @@ export function buildParallelRequest(request: SearchRequest): ParallelRequestPla
 		...(normalized.domains?.exclude === undefined ? {} : { exclude_domains: [...normalized.domains.exclude] }),
 		...(normalized.dateRange?.from === undefined ? {} : { after_date: normalized.dateRange.from }),
 	};
-	const appliedOptions: SearchOption[] = ["maxResults", "mode"];
+	const appliedOptions: SearchOption[] = ["maxResults"];
+	if (normalized.mode !== "fresh") appliedOptions.push("mode");
 	if (normalized.domains !== undefined && (normalized.domains.include !== undefined || normalized.domains.exclude !== undefined)) appliedOptions.push("domains");
 	if (normalized.dateRange !== undefined && normalized.dateRange.from !== undefined) appliedOptions.push("dateRange");
-	// Mode mapping per docs.parallel.ai/search/modes (checked 2026-09-06):
-	// fast is the recommended high-quality default for agents ($1/1K, ~700ms);
-	// basic returns extended snippets for keyword/reference probes ($5/1K);
-	// advanced is the multi-hop depth pipeline for recency-sensitive work
-	// ($5/1K, ~3s). turbo is a latency tier with no quality advantage and
-	// partial language coverage, so it is deliberately not used.
-	const mode = normalized.mode === "keyword" ? "basic" : normalized.mode === "fresh" ? "advanced" : "fast";
 	return {
 		body: {
-			objective: normalized.query,
 			search_queries: [normalized.query],
-			mode,
+			mode: product,
 			advanced_settings: {
 				max_results: maxResults,
 				...(Object.keys(sourcePolicy).length === 0 ? {} : { source_policy: sourcePolicy }),
@@ -146,13 +142,15 @@ export class ParallelProvider implements Provider {
 	readonly id = "parallel" as const;
 	readonly capabilities = capabilities;
 	readonly profile = profile;
-	readonly validateRequest = buildParallelRequest;
+	readonly validateRequest: (request: SearchRequest) => ParallelRequestPlan;
 	private readonly apiKey?: string;
 	private readonly endpoint: string;
 	private readonly fetchImpl: SearchHttpFetch;
 	private readonly maxResponseBytes: number;
 
 	constructor(options: ParallelAdapterOptions) {
+		const { product } = options;
+		this.validateRequest = request => buildParallelRequest(request, product);
 		this.apiKey = options.apiKey;
 		this.endpoint = options.endpoint ?? PARALLEL_SEARCH_ENDPOINT;
 		this.fetchImpl = options.fetchImpl ?? (fetch as SearchHttpFetch);
@@ -161,7 +159,7 @@ export class ParallelProvider implements Provider {
 
 	async search(request: SearchRequest, signal: AbortSignal, _context: ProviderContext): Promise<SearchResponse> {
 		const normalized = validateSearchRequest(request);
-		const plan = buildParallelRequest(normalized);
+		const plan = this.validateRequest(normalized);
 		const result = await postJson({
 			provider: this.id,
 			url: this.endpoint,

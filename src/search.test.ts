@@ -76,7 +76,7 @@ describe("search boundary", () => {
 			expect(received.social).toBeUndefined();
 			return successResponse();
 		});
-		const route = createSearchRouter({ providers: [provider], primary: "brave" });
+		const route = createSearchRouter({ providers: [provider] });
 		await executeSearchPlan(route(request, {} as never), request);
 	});
 
@@ -617,7 +617,7 @@ describe("search boundary", () => {
 				results: [{ url: "https://example.com/", domain: "example.com", provider: "openai", searchQuery: request.query }],
 			}),
 		};
-		const route = createSearchRouter({ providers: [openai], primary: "openai" });
+		const route = createSearchRouter({ providers: [openai] });
 		const tool = createWebSearchTool(route);
 		const result = await tool.execute("call-1", { query: "q" }, undefined, undefined, {
 			model: { id: "gpt-test", provider: "openai", api: "openai-responses", baseUrl: "https://api.openai.com/v1" },

@@ -18,9 +18,9 @@ works.
 - Exercise representative HTML, Markdown, text, JSON, redirects, oversized
   responses, PDFs, and scanned/encrypted failures. Check extraction fidelity
   and stable snapshot paging without adding a browser or remote converter.
-- Verify configured direct search, fallback diagnostics, task-level arguments, selected fetch and continuation, and strict user-configured selection. Do not run comparison calls merely
-  to rank providers; use representative published evidence for portfolio
-  decisions.
+- Verify a configured product and credential in isolation. Test route order,
+  unsupported filters and Exa 402 fallback offline with fixtures rather than
+  spending quota to provoke errors.
 - Preserve provider-reported Brave quota windows and the distinction between
   local admission/pacing and account billing. A 1 RPS limiter proves neither
   free capacity nor absence of overage.
@@ -34,21 +34,6 @@ works.
 
 - Live-smoke Firecrawl keyless REST search with the documented single-direction domain filter. The offline adapter covers the contract and safe quota rejection; live quota behavior should be observed naturally, not induced by exhausting quota. It sends the query and selected domain filter to the hosted provider, never an account credential.
 - Live-smoke the optional Firecrawl Local and Cloud HTML extraction paths. Verify public-only browser isolation, cloud forwarding disabled for Local, real response metadata, cancellation and process cleanup. Neither fallback is enabled by default.
-
-## Selective additions
-
-These are hypotheses, not commitments or a checklist to fill out:
-
-- Expand official X API lookup/timelines/archive only for an actual exact-access
-  requirement; xAI X remains the semantic model-mediated path.
-- Add Perplexity only if hard date/path/domain filters materially improve a
-  required workflow beyond shipped backends.
-- Consider SearXNG only for explicit self-hosting/privacy needs.
-- Consider Tavily or remote extraction only for a demonstrated quality or
-  ownership gap that justifies their auth, cost, retention, and privacy burden.
-- Integrate hosted search into the main Pi request only when Pi owns its full
-  event/citation/persistence/replay/cancellation/usage lifecycle. Injecting a
-  request field alone is not that integration.
 
 ## Outside current ownership
 

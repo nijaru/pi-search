@@ -11,9 +11,8 @@ Do not add providers or speculative features merely to fill out the package.
   remain renderable. Pi owns synthesis and multi-query orchestration.
 - `web_fetch`: bounded, safe extraction from a selected URL.
 
-Provider/model choice and billing admission are user configuration, never
-agent-generated arguments (the public schema is task-level). Normal search stops at one successful backend;
-sequential safe fallback is not provider fan-out.
+Users choose routes; agents supply only task-level arguments. Stop at the
+first successful backend. Sequential safe fallback is not provider fan-out.
 
 ## Architecture invariants
 
@@ -33,12 +32,13 @@ sequential safe fallback is not provider fan-out.
 - Model-mediated providers take an explicit execution context (model
   selection + credential lookup); never read Pi auth state globally. Adapter
   preflight stays pure and precedes credential use.
-- Automatic routing follows active provider/API authentication or configured
-  dedicated search keys (metered alternatives admitted by default unless the
-  user disables them; unrelated native logins and Cloudflare require explicit
-  selection). Internal explicit selections are strict and subject to user
-  admission; one ordered plan executor, no public provider/model override or
-  automatic source enrichment. Detail: `docs/provider-policy.md`.
+- JSON `search.providers` is the entire nonempty ordered list (default
+  `["native"]`, active provider only). Reject duplicate effective routes and
+  legacy routing settings, including `PI_SEARCH_MODEL`. Never infer routes
+  from credentials, upgrade products for filters or substitute another key.
+  Use the first compatible route; advance after dispatch only on safe failures
+  such as Exa HTTP 402. No automatic alternatives or source enrichment.
+  Detail: `docs/provider-policy.md`.
 - Network paths need timeouts, cancellation, redirect/size limits, and SSRF
   protection; credentials only via env/Pi mechanisms, never commit keys,
   cookies, or search history. Remote content is untrusted: isolate prompt

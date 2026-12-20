@@ -11,16 +11,19 @@ import type {
 	SearchResult,
 	SearchWarning,
 } from "./contracts";
-import { createProviderError } from "./errors";
+import { createProviderError, isProviderError } from "./errors";
 import { postJson, requireApiKey, httpSource, objectValue, optionalString, optionalTimestamp, type SearchHttpFetch } from "./provider-http";
 import { validateSearchRequest } from "./search";
 
 export const EXA_SEARCH_ENDPOINT = "https://api.exa.ai/search";
 export const DEFAULT_EXA_RESPONSE_BYTES = 4 * 1024 * 1024;
 /** Current published cost for one standard search returning up to 10 results. */
-export const EXA_ESTIMATED_SEARCH_COST_USD = 0.007;
+export const EXA_ESTIMATED_SEARCH_COST_USD = 0.004;
+
+export type ExaProduct = "lite" | "auto";
 
 export interface ExaAdapterOptions {
+	readonly product?: ExaProduct;
 	readonly apiKey?: string;
 	readonly endpoint?: string;
 	readonly fetchImpl?: SearchHttpFetch;
@@ -34,12 +37,6 @@ const capabilities: ProviderCapabilities = {
 	excerpts: true,
 	domainFilter: true,
 	dateFilter: true,
-};
-
-const profile: ProviderProfile = {
-	auth: "direct",
-	costModel: "usage-based",
-	estimatedCostUsd: EXA_ESTIMATED_SEARCH_COST_USD,
 };
 
 function domainQuery(request: SearchRequest): Record<string, unknown> {
@@ -60,25 +57,21 @@ export interface ExaRequestPlan {
 	readonly warnings: readonly SearchWarning[];
 }
 
-export function buildExaRequest(request: SearchRequest): ExaRequestPlan {
+export function buildExaRequest(request: SearchRequest, product: ExaProduct = "lite"): ExaRequestPlan {
 	const normalized = validateSearchRequest(request);
 	if (normalized.social !== undefined) {
 		throw createProviderError({ provider: "exa", kind: "unsupported", message: "Exa search does not provide a dedicated social/X constraint contract", retryable: false });
 	}
 	const warnings: SearchWarning[] = [];
-	const appliedOptions: SearchOption[] = ["maxResults", "mode"];
-	if (normalized.mode === "keyword") {
-		warnings.push({ code: "unsupported-option", option: "mode", message: "Exa's current search API uses automatic retrieval; keyword-only ranking is not guaranteed" });
-	}
-	if (normalized.mode === "fresh") {
-		warnings.push({ code: "unsupported-option", option: "mode", message: "Exa search can return recent sources but this request does not impose a date cutoff" });
-	}
+	const appliedOptions: SearchOption[] = ["maxResults"];
+	if (normalized.mode === "auto") appliedOptions.push("mode");
+	else warnings.push({ code: "unsupported-option", option: "mode", message: `Exa ${product} does not apply a separate ${normalized.mode} ranking hint` });
 	if (normalized.domains?.include !== undefined || normalized.domains?.exclude !== undefined) appliedOptions.push("domains");
 	if (normalized.dateRange !== undefined) appliedOptions.push("dateRange");
 	return {
 		body: {
 			query: normalized.query,
-			type: "auto",
+			type: product,
 			numResults: normalized.maxResults,
 			contents: { highlights: true },
 			...(normalized.dateRange?.from === undefined ? {} : { startPublishedDate: exaDate(normalized.dateRange.from, false) }),
@@ -170,13 +163,17 @@ function normalizeExaResponse(payload: unknown, request: SearchRequest, metadata
 export class ExaProvider implements Provider {
 	readonly id = "exa" as const;
 	readonly capabilities = capabilities;
-	readonly profile = profile;
+	readonly profile: ProviderProfile;
+	readonly validateRequest: (request: SearchRequest) => ExaRequestPlan;
 	private readonly apiKey?: string;
 	private readonly endpoint: string;
 	private readonly fetchImpl: SearchHttpFetch;
 	private readonly maxResponseBytes: number;
 
 	constructor(options: ExaAdapterOptions) {
+		const { product } = options;
+		this.validateRequest = request => buildExaRequest(request, product);
+		this.profile = { auth: "direct", costModel: "usage-based", estimatedCostUsd: product === "auto" ? 0.007 : EXA_ESTIMATED_SEARCH_COST_USD };
 		this.apiKey = options.apiKey;
 		this.endpoint = options.endpoint ?? EXA_SEARCH_ENDPOINT;
 		this.fetchImpl = options.fetchImpl ?? (fetch as SearchHttpFetch);
@@ -185,7 +182,7 @@ export class ExaProvider implements Provider {
 
 	async search(request: SearchRequest, signal: AbortSignal, _context: ProviderContext): Promise<SearchResponse> {
 		const normalized = validateSearchRequest(request);
-		const plan = buildExaRequest(normalized);
+		const plan = this.validateRequest(normalized);
 		const result = await postJson({
 			provider: this.id,
 			url: this.endpoint,
@@ -194,6 +191,13 @@ export class ExaProvider implements Provider {
 			signal,
 			fetchImpl: this.fetchImpl,
 			maxResponseBytes: this.maxResponseBytes,
+		}).catch(error => {
+			if (!isProviderError(error) || error.provider !== "exa" || error.status !== 402 || error.usage !== undefined) throw error;
+			throw createProviderError({
+				provider: "exa", kind: "rateLimit", message: "Exa search requires additional credits (HTTP 402)",
+				status: 402, retryable: false, fallbackSafe: true,
+				requestId: error.requestId, rateLimits: error.rateLimits, retryAfterMs: error.retryAfterMs,
+			});
 		});
 		const response = normalizeExaResponse(result.payload, normalized, result);
 		return { ...response, appliedOptions: plan.appliedOptions, warnings: [...plan.warnings, ...response.warnings] };

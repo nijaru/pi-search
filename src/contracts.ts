@@ -257,7 +257,7 @@ export interface SearchRequest {
 	readonly scope?: "x";
 	/** Provider-enforced social/X constraints, when supported. */
 	readonly social?: SocialSearchOptions;
-	/** Per-call model pin; requires a compatible explicit provider hint. */
+	/** Execution model bound internally by the router. */
 	readonly executionModel?: string;
 	/** Include a provider-grounded answer when the backend supplies one. */
 	readonly answerMode?: SearchAnswerMode;
@@ -273,11 +273,6 @@ export interface SearchRequest {
 	readonly searchContentTypes?: readonly SearchContentType[];
 	/** Image-result controls when image search is enabled. */
 	readonly imageSettings?: SearchImageSettings;
-	/**
-	 * Strict per-call provider override. Unsupported capabilities fail without
-	 * fallback. Normal callers omit it and use installation routing policy.
-	 */
-	readonly providerHint?: ProviderId;
 }
 
 /** Options whose handling must be visible in the normalized response. */
@@ -513,26 +508,7 @@ export interface SearchPlan {
  * Identifier for a provider. Used in results and capability descriptors.
  * The concrete union grows as adapters land; string allows forward-compat.
  */
-export type ProviderId =
-	| "native"
-	| "openai"
-	| "openai-codex"
-	| "gemini"
-	| "brave"
-	| "firecrawl"
-	| "exa"
-	| "deepseek"
-	| "cloudflare"
-	| "parallel"
-	| "x"
-	| "xai"
-	| "xai-x"
-	| "anthropic"
-	| "meta"
-	| (string & {});
-
-/** Concrete providers accepted as an explicit `provider` hint (no `native` alias). */
-export const SEARCH_PROVIDER_HINT_IDS = [
+export const SEARCH_BACKENDS = [
 	"openai",
 	"openai-codex",
 	"gemini",
@@ -548,7 +524,8 @@ export const SEARCH_PROVIDER_HINT_IDS = [
 	"anthropic",
 	"meta",
 ] as const;
-export type SearchProviderHintId = (typeof SEARCH_PROVIDER_HINT_IDS)[number];
+export type SearchBackend = (typeof SEARCH_BACKENDS)[number];
+export type ProviderId = SearchBackend | "native" | (string & {});
 
 /**
  * A normalized error from a provider call. Carries enough to route retries

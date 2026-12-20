@@ -1,6 +1,6 @@
 # pi-search
 
-Give Pi two tools: `web_search` finds sources, and `web_fetch` reads a URL. Search uses your active provider when supported. [Fallback providers](#search-routing) can receive your query and may charge for it.
+Give Pi two tools: `web_search` finds sources, and `web_fetch` reads a URL. By default, search uses only your active provider. [Configure search routes](#configuration) to use other accounts or services.
 
 ## Install
 
@@ -40,69 +40,17 @@ are not exposed; Pi owns synthesis.
 
 ### Search routing
 
-Automatic search prefers your active model's provider and authentication:
+The default route, `native`, makes a separate search request through your
+active Pi provider. It matches the provider and API, not the model name.
+For example, a Gemini model behind a proxy does not activate Google Search
+grounding. With an unsupported or local provider, add a compatible route
+below. A cached login or API key alone never adds a route.
 
-| Active chat | Preferred search |
-| --- | --- |
-| ChatGPT/Codex login | Codex standalone search |
-| OpenAI API GPT | OpenAI Responses web search |
-| Gemini Developer API (`google`) | Google Search grounding ([display limitation](docs/provider-policy.md#gemini-display-and-reuse-limitation)) |
-| Claude Messages API (`anthropic`) | Anthropic server-side web search |
-| Grok | xAI web search, or X search for social constraints |
-| Meta Responses | Meta web search, when supported |
-| Unsupported or local provider | Firecrawl keyless, then compatible approved alternatives |
-
-Native search runs in a separate request when Pi calls `web_search`; it does
-not enable search inside every chat turn. Routing matches the Pi provider and
-API, not the model name. For example, selecting a Gemini model through
-Antigravity, Vertex AI, or a generic proxy does not activate the `google`
-adapter. A compatible Gemini Developer API model can still be selected
-by configuring `search.primary: "gemini"`. Automatic native routing normally
-uses the active model; OpenAI can select an eligible Responses model when its
-active model is excluded. An unrelated cached login does not take over.
-
-Before dispatch, the extension skips backends that lack required capabilities,
-authentication, or spending admission. After a known-safe rejection it advances
-sequentially through an ordered list and stops at the first success. There is
-no fan-out. Timeouts, network failures, malformed responses, cancellation, and
-failures carrying reported usage do not trigger another provider. Retryable network/5xx failures from always-keyless Firecrawl alone can advance to an already admitted alternative within the original deadline.
-
-The default web alternatives are [Firecrawl Keyless](https://github.com/firecrawl/firecrawl), Exa, DeepSeek, Brave, and Parallel, in that order.
-Configured dedicated search credentials are sufficient to enable these potentially
-metered alternatives; no additional opt-in is needed. Explicit X searches
-use active xAI X search or configured official X search. Other native model
-accounts and Cloudflare are available only through an explicit primary or
-fallback list; unrelated cached logins are never used automatically.
-
-Set `search.allowMetered: false` (or `PI_SEARCH_ALLOW_METERED=0`) to
-disable all potentially metered alternatives, including those in a custom
-fallback list. This does not disable the active native path or an explicitly
-chosen primary. The first successful backend ends the search.
-
-Firecrawl receives the query and optional domain filters (not fetched page contents or credentials) at its hosted API.
-It is accountless and quota-limited, not a local search index. Use an explicit fallback list without `firecrawl` to opt out. Firecrawl supports either included or excluded domains (not both); hard dates, social and other unsupported controls skip it. Keyless quota refusals advance to the next admitted backend and temporarily cool down Firecrawl for the extension instance. Subscription quota and billing are unknown, not reported as free;
-Brave's pacing is not a guarantee against account overage.
-
-Usually leave `PI_SEARCH_PROVIDER` unset or `auto`. Optional preferences:
-
-```bash
-# Pin an installation primary instead of following chat:
-# export PI_SEARCH_PROVIDER=gemini
-# export PI_SEARCH_MODEL=<available-google-model-id>
-
-# Replace the default alternatives with this ordered allowlist:
-# export PI_SEARCH_FALLBACK_PROVIDERS=exa,deepseek,brave
-# An empty value disables alternatives:
-# export PI_SEARCH_FALLBACK_PROVIDERS=
-```
-
-Named primaries and allowlist entries select backends, but do not enable
-unconfigured adapters or resolve credentials at startup. Missing allowlist
-adapters are skipped, and the explicit metered opt-out still filters the list.
-A fixed primary must support the request; it does not silently change providers
-to work around incompatible constraints. It can still use safe automatic
-fallback after rejection. Backend and model selection are user configuration,
-not model-controlled tool arguments. Brave pacing does not grant spending admission.
+Search uses the first available route that supports the request and stops at
+the first success. Filters never upgrade a product or change the order. If
+no listed route can satisfy the request, search fails. A safe rejection such
+as Exa HTTP 402 can advance to the next compatible entry. Ambiguous failures
+such as timeouts stop the search. See [failure policy](docs/provider-policy.md#transient-failures).
 
 Most calls need only a query. Use `mode: "fresh"` for a recency preference,
 `domains` or `dateRange` only for required restrictions, and `x` to search X posts:
@@ -113,33 +61,53 @@ Most calls need only a query. Use `mode: "fresh"` for a recency preference,
 ```
 
 Use `"x": {}` for an unrestricted X search; it is not a general web query.
-X search requires a compatible active or user-admitted backend. An explicit
-primary must satisfy the request; an xAI primary uses the same account for web
-and X search. Unsupported hard constraints are not silently
-dropped. If publication dates cannot be verified locally, the results carry a
-warning. The agent should refine queries or fetch selected URLs, not switch
-providers to evade policy.
+Use `native` with active xAI, `xai-x` for Grok X search, or `x` for the
+official X API. If publication dates cannot be verified locally, results
+carry a warning.
 
 ## Configuration
 
-No configuration is required. Optional user routing settings live in
-`~/.pi/agent/pi-search/config.json` (under `getAgentDir()`):
+Set `search.providers` in `~/.pi/agent/pi-search/config.json` (under
+`getAgentDir()`). Omit it for `["native"]`. A nonempty ordered list replaces
+the default. Include only services you trust with your query and are willing
+to pay for. For example, try native search first, then a work Exa account,
+then keyless Firecrawl:
 
 ```json
 {
   "search": {
-    "fallbacks": ["firecrawl", "exa", "brave"]
+    "providers": [
+      "native",
+      {"provider": "exa/lite", "credential": "EXA_WORK_API_KEY"},
+      "firecrawl"
+    ]
   }
 }
 ```
 
-Omit `fallbacks` to use the default order; a supplied list replaces it. An
-empty list disables alternatives. Set `allowMetered: false` for keyless-only
-fallbacks. The four optional search settings are `primary`, `executionModel`
-(requires a named native primary), `fallbacks` and `allowMetered` (default true).
-Explicit environment settings override the file.
-Credentials remain separate; do not put secrets in this file. Reload Pi after
-changes.
+| Route strings | Search service |
+| --- | --- |
+| `native` | Active provider only |
+| `openai-codex`, `openai` | ChatGPT/Codex standalone search or separately billed OpenAI Responses |
+| `gemini`, `anthropic`, `meta` | Google [grounding](docs/provider-policy.md#gemini-display-and-reuse-limitation), Claude or Meta via Pi's registry |
+| `xai`, `xai-x` | Grok web or X search via Pi's registry |
+| `parallel/fast`, `parallel/basic`, `parallel/advanced` | Parallel Search product |
+| `exa/lite`, `exa/auto` | Exa Search product |
+| `deepseek`, `brave`, `x` | DeepSeek Search, Brave Search or official X recent search |
+| `firecrawl` | Hosted keyless search, quota-limited; sends the query and optional domain filter |
+| `cloudflare` | [Cloudflare Web Search](#cloudflare-web-search) gateway |
+
+Use a product ID, not bare `exa` or `parallel`. Only Exa, Parallel, DeepSeek,
+Brave and official X accept the object form. `credential` names an environment
+variable or a command in [credentials.json](#credentials), never a secret.
+Insert an uppercase account label between the provider and its usual suffix
+(`EXA_WORK_API_KEY`, `X_TEAM_API_BEARER_TOKEN`). The example uses only
+`EXA_WORK_API_KEY`, never `EXA_API_KEY` or another
+account implicitly. Duplicate effective routes are invalid, including a
+string and an object naming its default credential. Reload Pi after changes.
+
+Routing is JSON-only. [Remove legacy settings](#tool-call-migration) before
+upgrading. Fetch extraction settings are independent of search routes.
 
 ### Optional HTML extraction fallback
 
@@ -169,6 +137,8 @@ The output identifies the extractor and final URL, with the same snapshot
 and output limits as ordinary fetch. Internal browser requests are not
 included in the direct transport byte and redirect counts.
 
+### Credentials
+
 Direct-provider keys can come from environment variables or from shell
 commands in the optional user-only file
 `~/.pi/agent/pi-search/credentials.json` (under `getAgentDir()` when
@@ -176,15 +146,15 @@ commands in the optional user-only file
 
 ```json
 {
-  "EXA_API_KEY": "!fnox --config \"$HOME/.config/fnox/config.toml\" --profile pi --no-defaults --if-missing error --non-interactive get EXA_API_KEY",
+  "EXA_WORK_API_KEY": "!fnox --config \"$HOME/.config/fnox/config.toml\" --profile pi --no-defaults --if-missing error --non-interactive get EXA_WORK_API_KEY",
   "BRAVE_API_KEY": "!fnox --config \"$HOME/.config/fnox/config.toml\" --profile pi --no-defaults --if-missing error --non-interactive get BRAVE_API_KEY"
 }
 ```
 
 Any shell command that prints a key can be used; Fnox is not a dependency.
-The file must be a flat object whose only supported names are `BRAVE_API_KEY`,
-`EXA_API_KEY`, `DEEPSEEK_API_KEY`, `PARALLEL_API_KEY`, `X_API_BEARER_TOKEN`, and
-`CLOUDFLARE_API_TOKEN`. Values must be nonempty `!<shell command>` references,
+The file is a flat object keyed by default credential names (listed below,
+including `CLOUDFLARE_API_TOKEN`) or names referenced by route objects.
+Values must be nonempty `!<shell command>` references,
 not plaintext keys. Do not embed secrets in the commands either.
 `CLOUDFLARE_ACCOUNT_ID` and gateway settings remain environment variables;
 credentials alone do not enable spending or opt-in providers.
@@ -221,26 +191,17 @@ environment are captured at load time. Restart Pi or run `/reload` to pick up
 changes or refreshed keys; there is no per-request refresh. Native provider auth
 still resolves through Pi's model registry at request time.
 
-Alternatively, configure direct keys and routing settings in the environment:
+Default credential names for direct search:
 
 ```bash
-# Optional direct search, independent of your chat model
 export EXA_API_KEY=...
-# Cheaper second metered path; selected after Exa by default.
-export DEEPSEEK_API_KEY=...            # $0.75 per 1K successful requests
-# Disable potentially metered fallback providers (enabled by default if configured):
-# export PI_SEARCH_ALLOW_METERED=0
-
-# Optional last-resort keyword/fresh search
+export DEEPSEEK_API_KEY=...
 export BRAVE_API_KEY=...
-# Brave is paced internally at one request start per second; this does not
-# guarantee free capacity.
-
-# Explicit secondary providers
 export PARALLEL_API_KEY=...
-export X_API_BEARER_TOKEN=...         # explicit official X API search
-
+export X_API_BEARER_TOKEN=...
 ```
+
+Brave starts at most one request per second; pacing does not guarantee free capacity.
 
 Native-provider credentials come from Pi's model-registry authentication
 context. Anthropic supports API keys, registry-owned bearer headers, and
@@ -248,12 +209,10 @@ workload identity federation. It uses Claude's basic `web_search_20250305`
 tool, not dynamic filtering. Anthropic Pro/Max subscription search is not
 supported; its tokens are rejected before dispatch. Pi's `/login xai`
 subscription flow is supported for Grok web/X search.
-Use `PI_SEARCH_MODEL` or `search.executionModel` to pin a compatible registry
-model for a configured primary. Set an empty fallback list to disable alternatives.
 
 ### Cloudflare Web Search
 
-Cloudflare routes search through Ceramic, Exa, or Linkup. Once configured, it is available as an explicit primary or allowlist entry. It is not an automatic default alternative:
+List `cloudflare` in `search.providers` and configure its upstream gateway:
 
 ```bash
 export CLOUDFLARE_ACCOUNT_ID=...
@@ -263,8 +222,7 @@ export PI_SEARCH_CLOUDFLARE_PROVIDER=exa  # required: exa, linkup, or ceramic
 # export PI_SEARCH_CLOUDFLARE_BYOK_ALIAS=default
 ```
 
-Set `PI_SEARCH_PROVIDER=cloudflare` to use it as the primary. The API token
-needs **Workers AI Read** and **AI Gateway Read** permissions. Queries are
+The API token needs **Workers AI Read** and **AI Gateway Read** permissions. Queries are
 limited to 1,024 characters and results to 10. Domain/date/social filters and
 native-model controls are rejected, not silently dropped. Results identify
 both Cloudflare and the configured upstream.
@@ -273,11 +231,7 @@ An explicit BYOK alias fails if its stored key is missing. Without an alias,
 Cloudflare uses the upstream's stored `default` key when present, otherwise
 prepaid gateway credits. See [Cloudflare's API and billing instructions](https://developers.cloudflare.com/web-search/how-to-use/).
 
-**Keep direct Exa as the default direct search choice for now.** It provides
-richer controls than the gateway. Ceramic has an independent web index and
-long result descriptions; it is not merely a keyword-only engine. Its much
-lower advertised price does not establish comparable quality. More
-importantly, [Ceramic's terms §7(n)–(p)](https://www.ceramic.ai/terms-of-service)
+[Ceramic's terms §7(n)–(p)](https://www.ceramic.ai/terms-of-service)
 restrict result retention and extractability in ways that appear incompatible
 with saved/exportable Pi transcripts unless contractually permitted. Clarify
 those rights before using Ceramic. Zero Data Retention describes provider
@@ -299,7 +253,7 @@ are then enforced locally on results that report a date. Results with a known
 publication date are filtered to the requested inclusive range; undated
 results remain visible with an explicit warning.
 
-The adapter receives `DEEPSEEK_API_KEY` from the environment or the user
+By default the adapter reads `DEEPSEEK_API_KEY` from the environment or the user
 credentials command file, like the other direct providers. A DeepSeek login
 stored only in Pi's model registry does not register it.
 
@@ -468,15 +422,18 @@ post URL instead.
 
 ### Tool-call migration
 
-Remove retired `search.preferFree` and `search.braveFreeOnly` fields from
-`config.json`; their former environment variables are ignored. To prioritize
-Brave, use `fallbacks: ["firecrawl", "brave", "exa", "deepseek", "parallel"]`.
-Brave quota pacing is internal and no longer configurable.
+Replace `search.primary` and `search.fallbacks` with one ordered
+`search.providers` list. Remove `search.executionModel`, `search.allowMetered`,
+`search.preferFree` and `search.braveFreeOnly`. Legacy routing settings are
+rejected, including the environment variables `PI_SEARCH_PROVIDER`,
+`PI_SEARCH_MODEL`, `PI_SEARCH_FALLBACK_PROVIDERS` and `PI_SEARCH_ALLOW_METERED`.
+There is no search model pin. To use only keyless search, set
+`{"search":{"providers":["firecrawl"]}}`.
 
 The current search schema accepts only `query`, `maxResults`, `domains`,
 `dateRange`, `mode`, and `x`. Move `advanced.mode` to `mode` and
-`advanced.social` to `x`. Choose a provider or execution model through
-user configuration. Legacy `advanced`, `fetch`, native answer/image/location/
+`advanced.social` to `x`. Routes belong in user configuration.
+Legacy `advanced`, `fetch`, native answer/image/location/
 token-budget controls and old flat provider fields are rejected before dispatch.
 Use separate `web_fetch` calls rather than source enrichment. Backend answers
 are not exposed. `web_research`, Brave Answers, and Parallel Responses have

@@ -2,15 +2,16 @@ import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-const SECRET_NAMES = [
-	"BRAVE_API_KEY",
-	"EXA_API_KEY",
-	"DEEPSEEK_API_KEY",
-	"PARALLEL_API_KEY",
-	"X_API_BEARER_TOKEN",
-	"CLOUDFLARE_API_TOKEN",
-] as const;
-export type SecretName = (typeof SECRET_NAMES)[number];
+export const defaultKeys = {
+	brave: "BRAVE_API_KEY", exa: "EXA_API_KEY", deepseek: "DEEPSEEK_API_KEY",
+	parallel: "PARALLEL_API_KEY", x: "X_API_BEARER_TOKEN",
+} as const;
+type DefaultKey = typeof defaultKeys[keyof typeof defaultKeys];
+export type SecretName = DefaultKey | "CLOUDFLARE_API_TOKEN" | `${Uppercase<keyof typeof defaultKeys>}_${string}_API_${"KEY" | "BEARER_TOKEN"}`;
+
+export function validCredential(name: string): name is SecretName {
+	return /^(?:(?:BRAVE|EXA|DEEPSEEK|PARALLEL)_(?:[A-Z0-9]+_)*API_KEY|X_(?:[A-Z0-9]+_)*API_BEARER_TOKEN|CLOUDFLARE_API_TOKEN)$/.test(name);
+}
 export interface DirectCredentials {
 	/** A validated command reference or a nonempty inherited key, not a live auth probe. */
 	has(name: SecretName): boolean;
@@ -119,12 +120,6 @@ function waitForCredential(pending: Promise<string>, signal: AbortSignal): Promi
 /** Validate only user config at load; defer command execution until a provider needs its key. */
 export async function loadDirectCredentials(agentDir: string, env: NodeJS.ProcessEnv = process.env): Promise<DirectCredentials> {
 	const inherited = { ...env };
-	const inheritedKeys: Partial<Record<SecretName, string>> = {};
-	for (const name of SECRET_NAMES) {
-		// Keep existing env semantics: whitespace-only values are unavailable, but
-		// nonempty values are passed to adapters unchanged.
-		if (inherited[name] !== undefined) inheritedKeys[name] = inherited[name];
-	}
 	let text = "{}";
 	try {
 		text = await readFile(join(agentDir, "pi-search", "credentials.json"), "utf8");
@@ -138,20 +133,20 @@ export async function loadDirectCredentials(agentDir: string, env: NodeJS.Proces
 	}
 	const commands = new Map<SecretName, string>();
 	for (const [name, value] of Object.entries(config)) {
-		if (!SECRET_NAMES.includes(name as SecretName)) throw configError("unsupported credential name");
+		if (!validCredential(name)) throw configError("unsupported credential name");
 		if (typeof value !== "string" || !value.startsWith("!") || value.slice(1).trim().length === 0 || value.includes("\0")) {
 			throw configError(`${name} must be a nonempty !<shell command> reference, not a literal secret`);
 		}
-		commands.set(name as SecretName, value.slice(1));
+		commands.set(name, value.slice(1));
 	}
 	const lifetime = new AbortController();
 	const pending = new Map<SecretName, Promise<string>>();
 	return {
-		has: (name) => commands.has(name) || Boolean(inheritedKeys[name]?.trim()),
+		has: (name) => commands.has(name) || (validCredential(name) && Boolean(inherited[name]?.trim())),
 		async get(name, signal) {
 			if (lifetime.signal.aborted || signal.aborted) throw configError("credential resolution canceled");
 			const command = commands.get(name);
-			if (command === undefined) return inheritedKeys[name];
+			if (command === undefined) return validCredential(name) ? inherited[name] : undefined;
 			let result = pending.get(name);
 			if (result === undefined) {
 				result = resolveCommand(name, command, agentDir, inherited, lifetime.signal);

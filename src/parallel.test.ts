@@ -26,28 +26,31 @@ describe("ParallelProvider", () => {
 		expect((await provider({ fetchImpl: async () => response({ results: [] }) }).search({ query: "q" }, new AbortController().signal, {})).results).toEqual([]);
 	});
 
-	it("sends an objective and normalizes bounded excerpts", async () => {
+	it("sends a keyword query and normalizes bounded excerpts", async () => {
 		let seenBody: Record<string, unknown> | undefined;
 		const result = await provider({ fetchImpl: async (_input, init) => {
 			seenBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
 			return response(payload);
 		} }).search({ query: "latest TypeScript release", maxResults: 1 }, new AbortController().signal, {});
-		expect(seenBody).toMatchObject({ objective: "latest TypeScript release", search_queries: ["latest TypeScript release"], mode: "fast", advanced_settings: { max_results: 1 } });
+		expect(seenBody).not.toHaveProperty("objective");
+		expect(seenBody).toMatchObject({ search_queries: ["latest TypeScript release"], mode: "fast", advanced_settings: { max_results: 1 } });
 		expect(result).toMatchObject({ provider: "parallel", requestId: "search-1", appliedOptions: ["maxResults", "mode"] });
 		expect(result.results[0]).toMatchObject({ url: "https://example.com/page", excerpt: "First excerpt.\nSecond excerpt.", excerptKind: "provider-excerpt" });
 	});
 
-	it("maps mode hints onto the current Parallel tier semantics", async () => {
-		// fast: recommended agent default; basic: extended snippets for keyword
-		// probes; advanced: multi-hop depth for freshness-sensitive work.
-		for (const [requestMode, parallelMode] of [["auto", "fast"], ["keyword", "basic"], ["fresh", "advanced"]] as const) {
+	it("keeps the configured product regardless of ranking hints", async () => {
+		for (const product of [undefined, "fast", "basic", "advanced"] as const) {
 			let seenBody: Record<string, unknown> | undefined;
-			const configured = provider({ fetchImpl: async (_input, init) => {
+			const configured = provider({ product, fetchImpl: async (_input, init) => {
 				seenBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
 				return response(payload);
 			} });
-			await configured.search({ query: "q", mode: requestMode }, new AbortController().signal, {});
-			expect(seenBody?.mode).toBe(parallelMode);
+			for (const mode of ["auto", "keyword", "fresh"] as const) {
+				const result = await configured.search({ query: "q", mode, domains: { exclude: ["example.com"] } }, new AbortController().signal, {});
+				expect(seenBody).toMatchObject({ mode: product ?? "fast", advanced_settings: { source_policy: { exclude_domains: ["example.com"] } } });
+				expect(result.appliedOptions.includes("mode")).toBe(mode !== "fresh");
+				expect(result.warnings).toMatchObject(mode !== "fresh" ? [] : [{ code: "unsupported-option", option: "mode" }]);
+			}
 		}
 	});
 

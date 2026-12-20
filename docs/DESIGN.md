@@ -29,8 +29,8 @@ Routing admission and provider capability decisions live in
 | --- | --- |
 | `src/index.ts` | Pi registration and resource shutdown |
 | `src/provider-registry.ts` | Configured adapter registry, lazy credentials and quotas |
-| `src/config.ts`, `src/settings.ts` | User configuration, environment overrides and routing preferences |
-| `src/router.ts` | Active-provider preference, ordered eligible search plan, spending admission, execution-context binding |
+| `src/config.ts`, `src/settings.ts` | JSON search routes and independent fetch settings |
+| `src/router.ts` | Ordered compatibility checks and execution-context binding |
 | `src/search.ts` | Request validation and one sequential plan executor with shared deadline/cancellation and safe fallback |
 | Provider adapters | Protocol mapping, auth resolution, transport, provider-specific source/usage interpretation |
 | `src/contracts.ts`, `src/search-excerpt.ts`, `src/search-cleanup.ts` | Typed evidence, paired excerpt provenance, normalization/deduplication/citation alignment |
@@ -46,19 +46,12 @@ at startup; a call checks available registry metadata before execution.
 
 ## Search execution invariants
 
-- Automatic routing prefers the active provider/API identity and model. It
-  matches authentication rather than guessing from model names: API GPT never
-  borrows a ChatGPT login merely because one is cached. An automatically
-  excluded OpenAI model is not an explicit search-model pin; use an eligible
-  same-provider model or approved alternative. A configured primary
-  replaces that preference; a configured search model pins only that primary.
-- Each plan contains an ordered nonempty list of eligible adapters. User configuration controls backend admission and model selection; agent
-  calls cannot override them. Internal explicit selections are strict and
-  subject to the same admission policy.
-- Model-mediated plan entries bind their execution model explicitly when
-  following chat. Off-provider entries select within their own registry
-  protocol; they never borrow the active descriptor or primary's model pin.
-- Adapters resolve credentials through the supplied Pi model registry. They
+- `search.providers` is the entire ordered route list (default `["native"]`).
+  Reject empty lists, duplicate effective routes and legacy routing settings.
+  Environment credentials cannot change the order or add providers.
+- Resolve `native` only against the active provider/API identity. Bind explicit
+  native IDs within their own registry protocol, not by model-name heuristics.
+  Native adapters resolve credentials through the supplied Pi registry. They
   preserve resolved `baseUrl`, headers, and provider environment. Explicit
   authorization values or null deletions win over synthesized bearer headers.
 - OpenAI API Responses and ChatGPT/Codex standalone search are separate
@@ -67,23 +60,16 @@ at startup; a call checks available registry metadata before execution.
   handle common constraints; optional pure `validateRequest` hooks reuse
   adapter-owned builders for finer limits such as Parallel date precision and
   DeepSeek composed-query length. Preflight never resolves credentials or
-  performs I/O. Explicit primaries fail on unsupported constraints. Empty explicit X scope remains an X request.
-- Default automatic web alternatives are keyless Firecrawl, Exa, DeepSeek,
-  Brave, and Parallel; dedicated search credentials enable the corresponding
-  adapters. X requests instead admit configured official X search after the
-  active native path. Unrelated native accounts and Cloudflare require explicit
-  selection. A custom ordered list replaces the defaults; explicit metered
-  opt-out filters all paid or unknown-cost alternatives, even in that list.
-  Unavailable/incompatible alternatives are skipped, so an unused fallback
-  cannot block a healthy primary. Execution rechecks changing model
-  availability and quota before each attempt.
+  performs I/O. Empty explicit X scope remains an X request.
+- Select the first compatible, available entry. Never upgrade products for
+  filters or substitute credentials. Resolve a dedicated route's credential
+  only when needed; see [provider policy](provider-policy.md).
 - One sequential executor advances only after proven-safe failures, with one
   deadline shared across all attempts. The first success ends execution.
-  Ambiguous network/timeout, cancellation, malformed, post-dispatch, or billed
-  failures cannot advance, even if mislabeled safe. The exception is explicitly
-  keyless Firecrawl network errors and retryable HTTP 5xx, which may advance
-  only within the same deadline to an already admitted alternative. No fan-out or same-provider
-  retries are added.
+  Exa HTTP 402 is a safe rejection. Keyless Firecrawl can also advance on
+  retryable network errors and HTTP 5xx. Timeouts, cancellation, malformed
+  responses, reported usage and ambiguous billing stop execution. Never
+  fan out or retry the same route.
 - OpenAI streaming requires a terminal completed event, supports LF/CRLF SSE,
   and bounds response bytes. Completion-only or partial responses do not count
   as successful search evidence.
@@ -158,8 +144,8 @@ They do not bypass extraction caps or imply complete upstream X coverage.
 
 ## Verification
 
-Offline checks cover active-provider/authentication matching, explicit override
-precedence, billing admission, strict preflight, ordered safe fallback,
+Offline checks should cover active-provider/authentication matching, route
+order, credential isolation, strict product preflight, ordered safe fallback,
 registry-resolved routing/auth, provenance through real adapter normalization,
 citation alignment, output bounds, cancellation, and
 snapshot identity/expiry/eviction/shutdown. Registration tests exercise the

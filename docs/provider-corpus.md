@@ -58,6 +58,6 @@ bun scripts/provider-eval.ts /path/to/observations.json
 ```
 
 Use the output for inspectability, excerpts, dates, provenance, constraints,
-and usage. Apply the human labels above before deciding whether automatic
-routing should change. A single smoke query is evidence that an adapter works;
+and usage. Record the exact product and apply the human labels above
+before comparing routes. A single smoke query is evidence that an adapter works;
 it is not evidence that one provider is generally better.

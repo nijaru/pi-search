@@ -1,4 +1,4 @@
-import type { ProviderAuthResult, ProviderContext, ProviderHeaders, ProviderId, ProviderModel, SearchProviderHintId, SearchRequest } from "./contracts";
+import type { ProviderAuthResult, ProviderContext, ProviderHeaders, ProviderId, ProviderModel, SearchBackend, SearchRequest } from "./contracts";
 import { createProviderError, isProviderError } from "./errors";
 
 export interface ModelExecution {
@@ -15,11 +15,11 @@ const NATIVE_BACKENDS = {
 	"xai-x": { provider: "xai", api: "openai-responses" },
 	anthropic: { provider: "anthropic", api: "anthropic-messages" },
 	meta: { provider: "meta", api: "openai-responses" },
-} as const satisfies Partial<Record<SearchProviderHintId, Pick<ProviderModel, "provider" | "api">>>;
+} as const satisfies Partial<Record<SearchBackend, Pick<ProviderModel, "provider" | "api">>>;
 
 export type NativeBackendId = keyof typeof NATIVE_BACKENDS;
 
-export function isNativeBackend(id: SearchProviderHintId): id is NativeBackendId {
+export function isNativeBackend(id: ProviderId): id is NativeBackendId {
 	return Object.hasOwn(NATIVE_BACKENDS, id);
 }
 

@@ -1,106 +1,27 @@
 # Provider and spending policy
 
-Provider capabilities, prices, quotas, and API schemas change. Priority is a
-predictable routing policy, not a universal quality ranking. Configuration and
-the default ordering live in [README](../README.md#search-routing); execution
-invariants live in [DESIGN](DESIGN.md).
+## Route order and spending
 
-## Preference and admission
+The user's `search.providers` list is both the order of preference and the
+limit on which services may receive a query. See [configuration and route
+IDs](../README.md#configuration). The default `["native"]` authorizes only
+the active provider/API. It does not imply free usage. Neither credentials,
+quota information nor benchmark results add or reorder entries.
 
-Automatic search first tries the active provider with its existing
-authentication and an eligible search model: ChatGPT/Codex uses Codex standalone search, API GPT
-uses OpenAI Responses, Gemini uses Google, Grok uses xAI web/X, and supported
-Anthropic/Meta models use their matching adapters. A GPT-looking model name
-behind an unrelated proxy is not proof of either OpenAI or Codex authentication.
+- Explicit native IDs select their own Pi registry backend. In particular,
+  OpenAI API credit and ChatGPT/Codex subscription access are separate.
+  Anthropic subscription identity is unsupported and rejected before dispatch.
+- Dedicated products are exact. Check capabilities for the selected product;
+  if a filter rules it out, consider only later listed routes. Never infer
+  `exa/auto` from `exa/lite` or `parallel/advanced` from `parallel/fast`.
+- For single-key services the effective route includes the product and the
+  credential name. Resolve the default name for string entries before checking
+  duplicates. A named credential never falls back to another key.
+- Firecrawl Keyless uses a hosted endpoint without account credentials. It
+  accepts included or excluded domains, not both, and no hard dates or X
+  scope. Quota refusals temporarily cool down this route. Brave's local
+  pacing likewise does not establish account quota or cost.
 
-`PI_SEARCH_PROVIDER` pins an installation primary instead. Its optional
-`PI_SEARCH_MODEL` pins that backend's registry model. The public search tool
-cannot select a provider or execution model. Internal explicit selections are
-strict and subject to the same user admission policy.
-
-Automatic web alternatives are Firecrawl Keyless, Exa, DeepSeek, Brave, and
-Parallel in that order. Configured dedicated search credentials enable their
-respective potentially metered adapters by default. Explicit X searches admit
-configured official X search after the active native path. Unrelated cached
-native credentials and Cloudflare do not participate without explicit selection.
-Capability and adapter-specific request checks precede credentials or network
-work. Incompatible/unconfigured providers are skipped; a pinned primary must
-support the request.
-
-`PI_SEARCH_ALLOW_METERED=0` or `search.allowMetered: false` excludes all
-potentially metered alternatives, including those in a custom list. The
-active native provider and explicitly configured primary remain available.
-Subscription usage is not assumed free, and Brave pacing and observed quota
-headers do not establish account balance or guarantee against paid overage.
-
-`PI_SEARCH_FALLBACK_PROVIDERS` replaces the default alternative list with an
-ordered allowlist; it can name other native accounts or Cloudflare, subject
-to the metered opt-out. Missing configured adapters are skipped; repeated IDs
-are rejected. An empty value disables alternatives. The preferred backend
-is never repeated in its own fallback list.
-
-Only proven safe pre-dispatch failures or explicit auth/rate-limit rejections
-may advance to the next provider. A response carrying reported usage, ambiguous
-network/timeout failure, cancellation, malformed response, or post-dispatch
-failure is final for that query, except retryable keyless Firecrawl network/5xx failures may advance to an already admitted alternative within the same deadline. Firecrawl keyless 402 is a documented quota/sign-in refusal and can also advance; keyless refusals trigger an instance-local cooldown (Retry-After when present, otherwise 60 seconds). The first success ends the sequence; no fan-out
-or same-provider retry is added. Every executed attempt is visible.
-
-## Shipped backends
-
-| Backend | Automatic role | Authentication |
-| --- | --- | --- |
-| Codex standalone `alpha/search` | Active ChatGPT/Codex; otherwise admitted native fallback | Pi model registry |
-| OpenAI Responses | Active API GPT; otherwise admitted native fallback | Pi model registry; separate API billing |
-| Gemini, xAI web/X, Anthropic, Meta | Matching active provider; otherwise admitted native fallback | Pi model registry |
-| Firecrawl Keyless | First web alternative; no account billing, quota-limited; one direction of domain filtering | None; fixed hosted REST endpoint |
-| Exa, DeepSeek | Dedicated metered alternatives | `EXA_API_KEY`, `DEEPSEEK_API_KEY` |
-| Brave | Paced/quota-aware alternative after DeepSeek | `BRAVE_API_KEY` |
-| Parallel Search | Dedicated metered alternative after Brave | `PARALLEL_API_KEY` |
-| Cloudflare gateway | Explicit-only metered gateway; requires explicit upstream | Account ID and `CLOUDFLARE_API_TOKEN` |
-| Official X recent search | Admitted alternative only for social requests | `X_API_BEARER_TOKEN` |
-
-Anthropic subscription request identity is unsupported and rejected before
-native dispatch; automatic routing can continue safely. An auth-token exchange
-or provider response that has already performed work is not automatically safe
-just because its final error says authentication failed.
-
-Other providers earn integration by solving a demonstrated gap, not by filling
-out a matrix.
-
-## Direct-provider quality and cost posture (2026-09; DeepSeek pricing 2026-10-17)
-
-This is recorded evidence, not a permanent ranking; providers change pricing
-and quality faster than this document. Priorities for provider decisions are
-quality first, cost second, latency last.
-
-- **Comparable-tier benchmarks.** The Artificial Analysis Search Index
-  (August 2026, independent) ranks Parallel Search (advanced tier) first of
-  12 search API products on quality lift over a no-search baseline. Parallel's
-  own published evals (July 2026, methodology disclosed) place their turbo
-  tier above Exa Instant, Tavily Ultra Fast, Brave, and SerpAPI on
-  BrowseComp/HLE/WebWalker/SimpleQA accuracy at lowest latency — vendor-run,
-  so weight accordingly, but the independent index agrees on the top tier.
-  AIMultiple (May 2026, independent, 100-query LLM-judge methodology) put
-  Brave (14.89), Firecrawl, Exa (14.39), and Parallel's agentic tier in one
-  statistically tied top band with Tavily meaningfully behind. Comparing
-  *comparable tiers*: standard Exa search and Brave's base plan sit in the
-  top band with Parallel's search tiers; Parallel's 13.6s Task/pro tier is a
-  different product and is not comparable to sub-second search tiers.
-- **Current pricing (verified 2026-09 against vendor pages).** Parallel
-  Search: `fast`/`turbo` \$1 per 1K, `basic`/`advanced` \$5 per 1K, 5,000 free
-  requests/month. Exa: \$7 per 1K search with contents for the first 10
-  results bundled since March 2026 (highlights we already request are now
-  included); Deep Search \$12–15 per 1K. Brave: \$5 per 1K with \$5 monthly free
-  credits. Perplexity Sonar Pro is token-metered (\$3/\$15 per 1M) plus
-  per-request search fees. DeepSeek Search is \$0.75 per 1K successful requests
-  (verified 2026-10-17 against DeepSeek's pricing page).
-- **No local quality smoke.** Published independent evaluations measure
-  quality better than a handful of local corpus calls could; a local smoke run
-  cannot meaningfully measure answer quality. Live provider checks are for
-  contract/correctness validation only (request mapping, normalization,
-  constraint enforcement, usage reporting), using `docs/live-smoke.md`.
-  Provider-quality decisions defer to current published benchmarks, and this
-  section is refreshed when they change materially.
 
 ## Cloudflare gateway posture (2026-10-07)
 
@@ -116,11 +37,7 @@ have no advertised markup; BYOK billing follows the upstream agreement.
 Actual billed cost is not inferred.
 An explicit BYOK alias prevents missing-key fallback to credits.
 
-Keep direct Exa as the direct-search default: it has richer filtering than the
-gateway and there is no representative Ceramic quality comparison here.
-Ceramic operates its own independent index, with long descriptions intended
-for agent grounding; lower price does not make it keyword-only or prove
-quality parity. Its [terms §7(n)–(p)](https://www.ceramic.ai/terms-of-service)
+[Ceramic's terms §7(n)–(p)](https://www.ceramic.ai/terms-of-service)
 restrict retaining and independently extracting results. Saved/exportable Pi
 transcripts appear to need contractual permission. This is an unresolved
 contractual concern, not a legal determination. Provider-side ZDR does not
@@ -180,10 +97,9 @@ Unsupported hard constraints are rejected or surfaced:
   publication-date bound through `advanced_settings.source_policy`; it does not
   support both include and exclude lists together, an upper date bound, or
   exact timestamp lower bounds.
-  Its GA mode tiers are `turbo`, `fast` (the recommended agent default this
-  adapter sends for `auto`), `basic`, and `advanced`.
-- Exa applies domain and published-date filters; Brave applies domain filters
-  and returns normalized evidence.
+  Check the configured product before applying a source policy.
+- Exa domain and publication-date filters require a compatible product.
+  Brave applies domain filters and returns normalized evidence.
 - DeepSeek accepts domain and publication-date constraints only as documented
   query operators (`site:`, `-site:`, `after:`, `before:`). The adapter widens
   day-granularity bounds by one day so the requested inclusive range is
@@ -210,37 +126,18 @@ available, but this is an unresolved display and reuse limitation, not a
 claim of compliance. Do not use Gemini grounding responses in the provider
 comparison corpus.
 
-## Candidate providers under evaluation
-
-No candidate below is installed or selected automatically. A new adapter must
-first have deterministic request/normalization/error fixtures, an explicit
-credential and billing policy, stable inspectable source URLs, and a
-credential-gated smoke case.
-
-| Candidate | Why it may earn a slot | Why it is not enabled yet |
-| --- | --- | --- |
-| Perplexity Search API | Structured results with hard domain, path, and date filters | Adds another metered direct provider; overlap and current schema need a fixture/live audit |
-| SearXNG | Self-hosted, privacy-oriented, non-metered search | Engine capabilities and freshness vary; endpoint configuration and SSRF policy need explicit design |
-| Mistral web search | Responses-adjacent grounding for Mistral models | Agents/Conversations API shape differs from the non-streaming grounding flow; needs a dedicated adapter and fixture audit |
-| Tavily | Simple API, raw content option, predictable credits | Overlaps Brave/Exa/Perplexity and has no dedicated X path |
-| Z.AI / Claude bridge / DuckDuckGo | Possible native or keyless coverage | Current provenance, auth, or scraping contracts are not strong enough for the core |
-
-Evaluate new providers against a specific gap, such as hard path filtering or
-self-hosted retrieval. A general provider returning `x.com` links is not a
-substitute for X search with handle and date constraints. See
-[provider evaluation](provider-evaluation.md) for how to compare alternatives.
-
 ## Transient failures
 
-There are no same-provider retries. Authentication, rate-limit, and
-unavailable failures known not to have produced a billable result may consume
-the next admitted candidate in the ordered search plan. Network, timeout, and
-post-dispatch HTTP failures remain final because their effects are uncertain.
-Invalid requests fail at the tool boundary. Unsupported constraints are checked
-before dispatch; explicit providers never reroute around them. Malformed
-responses and cancellation are final. Failures remain visible with stable provider,
-status, request ID, retry timing, and retryability fields. A caller may retry
-as a new tool call.
+Skip unavailable or incompatible entries before dispatch. After dispatch,
+advance only on a known-safe rejection, including an Exa HTTP 402 credit
+refusal. An authentication error after billable work is not safe. Keyless
+Firecrawl may also advance on retryable network or HTTP 5xx failures.
+Every attempt shares one deadline and must use a listed route.
+
+Stop on success, cancellation, timeout, malformed responses, reported usage
+or uncertain billing. Never fan out or retry a route automatically. Preserve
+provider, status, request ID, retry timing and retryability when available.
+
 
 ## Extension ownership
 
@@ -264,21 +161,3 @@ It does not own:
 - video downloads, frames, OCR, or visual analysis (`yt-dlp`, `ffmpeg`, vision
   workflows); or
 - implicit cloning, persistent search storage, or opaque answer synthesis.
-  Typed provider answers may be returned when the backend supplies grounded
-  citations; they remain untrusted evidence.
-
-## Runtime ownership and cutover
-
-`pi-search` is the sole active web extension. `pi-web-access` is a source
-reference, not a second runtime or a required dependency. Its old configuration
-may remain on disk but has no effect when the package is not installed; an
-already-running Pi process must restart after package-list changes.
-
-Acceptance gates:
-
-1. OpenAI/Codex fixture and live smoke paths remain green.
-2. Each added adapter has deterministic offline request/normalization/error
-   tests.
-3. No provider hint can silently select a different provider.
-4. `bun run check` and `git diff --check` pass.
-5. Live calls are credential-gated and run only as an explicit smoke test.

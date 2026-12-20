@@ -1,7 +1,9 @@
 # Live provider smoke tests
 
 `bun run check` is always offline. Live smoke tests are a separate, explicit
-operation and make one request to exactly one selected provider.
+operation and make one request to exactly one selected provider. The runner's
+backend IDs and `PI_SEARCH_LIVE_*` variables do not configure `web_search`.
+Use product IDs in [search.providers](../README.md#configuration).
 
 ## Safety gates
 

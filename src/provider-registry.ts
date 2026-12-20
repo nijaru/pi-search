@@ -12,14 +12,14 @@ import { createMetaProvider } from "./meta";
 import { createSearchRouter } from "./router";
 import { createXProvider } from "./x";
 import { createXAIProvider } from "./xai";
-import { loadDirectCredentials, type SecretName } from "./credentials";
+import { defaultKeys, loadDirectCredentials, type SecretName } from "./credentials";
 import type { Provider } from "./contracts";
 import { createProviderError } from "./errors";
 import type { loadConfig } from "./config";
 
 /** One extension-instance registry owns direct credentials, quotas and routing. */
 export async function createProviderRegistry(agentDir: string, config: Awaited<ReturnType<typeof loadConfig>>) {
-	const { preferences } = config;
+	const { routes } = config;
 	const credentials = await loadDirectCredentials(agentDir);
 	let stopped = false;
 	// Routing needs adapter metadata at registration, but only a selected direct
@@ -50,16 +50,11 @@ export async function createProviderRegistry(agentDir: string, config: Awaited<R
 	}
 	// Brave pacing is independent of billing admission and does not prove free capacity.
 	const braveCapacity = new BraveQuotaTracker({ minimumIntervalMs: 1_000 });
-	const brave = directProvider("BRAVE_API_KEY", (apiKey) => createBraveProvider({ apiKey, capacityTracker: braveCapacity }));
-	const openai = createOpenAIProvider({ provider: "openai" });
-	const codex = createCodexProvider();
-	const gemini = createGeminiProvider();
-	const xai = createXAIProvider({ tool: "web_search" });
-	const xaiX = createXAIProvider({ tool: "x_search" });
-	const anthropic = createAnthropicProvider();
-	const meta = createMetaProvider();
-	const exa = directProvider("EXA_API_KEY", (apiKey) => createExaProvider({ apiKey }));
-	const deepseek = directProvider("DEEPSEEK_API_KEY", (apiKey) => createDeepSeekProvider({ apiKey }));
+	const native = [
+		createOpenAIProvider({ provider: "openai" }), createCodexProvider(), createGeminiProvider(),
+		createXAIProvider({ tool: "web_search" }), createXAIProvider({ tool: "x_search" }),
+		createAnthropicProvider(), createMetaProvider(),
+	];
 	const cloudflareUpstream = process.env.PI_SEARCH_CLOUDFLARE_PROVIDER;
 	const cloudflareAccount = process.env.CLOUDFLARE_ACCOUNT_ID;
 	const cloudflareTokenConfigured = credentials.has("CLOUDFLARE_API_TOKEN");
@@ -75,22 +70,33 @@ export async function createProviderRegistry(agentDir: string, config: Awaited<R
 		gatewayId: cloudflareGatewayId,
 		byokAlias: cloudflareByokAlias,
 	})) : undefined;
-	const parallel = directProvider("PARALLEL_API_KEY", (apiKey) => createParallelProvider({ apiKey }));
-	const x = directProvider("X_API_BEARER_TOKEN", (bearerToken) => createXProvider({ bearerToken }));
-	// Dedicated search credentials admit default alternatives unless the user opts out.
-	const providers = [
-		openai, codex, gemini, xai, xaiX, anthropic, meta, createFirecrawlProvider(),
-		...(credentials.has("EXA_API_KEY") ? [exa] : []),
-		...(credentials.has("DEEPSEEK_API_KEY") ? [deepseek] : []),
-		...(credentials.has("BRAVE_API_KEY") ? [brave] : []),
-		...(cloudflare === undefined ? [] : [cloudflare]),
-		...(credentials.has("PARALLEL_API_KEY") ? [parallel] : []),
-		...(credentials.has("X_API_BEARER_TOKEN") ? [x] : []),
-	];
-	const route = createSearchRouter({
-		providers,
-		...preferences,
-		braveCapacity,
-	});
+	const providers: (Provider | "native")[] = [];
+	for (const { provider, credential } of routes) {
+		function add(backend: keyof typeof defaultKeys, create: (key: string | undefined) => Provider) {
+			const name = credential ?? defaultKeys[backend];
+			if (credentials.has(name)) providers.push(directProvider(name, create));
+		}
+		switch (provider) {
+			case "native": providers.push("native"); break;
+			case "firecrawl": providers.push(createFirecrawlProvider()); break;
+			case "cloudflare": if (cloudflare) providers.push(cloudflare); break;
+			case "brave": add("brave", apiKey => createBraveProvider({ apiKey, capacityTracker: braveCapacity })); break;
+			case "deepseek": add("deepseek", apiKey => createDeepSeekProvider({ apiKey })); break;
+			case "x": add("x", bearerToken => createXProvider({ bearerToken })); break;
+			case "exa/lite": case "exa/auto":
+				add("exa", apiKey => createExaProvider({ apiKey, product: provider === "exa/lite" ? "lite" : "auto" }));
+				break;
+			case "parallel/fast": case "parallel/basic": case "parallel/advanced":
+				add("parallel", apiKey => createParallelProvider({ apiKey,
+					product: provider === "parallel/fast" ? "fast" : provider === "parallel/basic" ? "basic" : "advanced" }));
+				break;
+			default: {
+				const adapter = native.find(p => p.id === provider);
+				if (!adapter) throw new Error(`Missing native adapter for ${provider}`);
+				providers.push(adapter);
+			}
+		}
+	}
+	const route = createSearchRouter({ providers, native, braveCapacity });
 	return { route, async shutdown() { stopped = true; await credentials.shutdown(); } };
 }
