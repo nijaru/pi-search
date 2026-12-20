@@ -110,7 +110,7 @@ then keyless Firecrawl:
 | `openai-codex`, `openai` | ChatGPT/Codex standalone search or separately billed OpenAI Responses |
 | `gemini`, `anthropic`, `meta` | Google [grounding](docs/provider-policy.md#gemini-display-and-reuse-limitation), Claude or Meta via Pi's registry |
 | `xai`, `xai-x` | Grok web or X search via Pi's registry |
-| `parallel/fast`, `parallel/basic`, `parallel/advanced` | Parallel Search product |
+| `parallel/turbo`, `parallel/fast`, `parallel/basic`, `parallel/advanced` | Parallel Search product |
 | `exa/lite`, `exa/auto` | Exa Search product |
 | `deepseek`, `brave`, `x` | DeepSeek Search, Brave Search or official X recent search |
 | `firecrawl` | Hosted keyless search, quota-limited; sends the query and optional domain filter |

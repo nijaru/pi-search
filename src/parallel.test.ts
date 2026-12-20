@@ -39,7 +39,7 @@ describe("ParallelProvider", () => {
 	});
 
 	it("keeps the configured product regardless of ranking hints", async () => {
-		for (const product of [undefined, "fast", "basic", "advanced"] as const) {
+		for (const product of [undefined, "turbo", "fast", "basic", "advanced"] as const) {
 			let seenBody: Record<string, unknown> | undefined;
 			const configured = provider({ product, fetchImpl: async (_input, init) => {
 				seenBody = JSON.parse(String(init?.body)) as Record<string, unknown>;

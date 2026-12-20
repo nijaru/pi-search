@@ -17,7 +17,8 @@ import { searchExcerpt } from "./search-excerpt";
 export const PARALLEL_SEARCH_ENDPOINT = "https://api.parallel.ai/v1/search";
 export const DEFAULT_PARALLEL_RESPONSE_BYTES = 4 * 1024 * 1024;
 
-export type ParallelProduct = "fast" | "basic" | "advanced";
+export const PARALLEL_PRODUCTS = ["turbo", "fast", "basic", "advanced"] as const;
+export type ParallelProduct = typeof PARALLEL_PRODUCTS[number];
 
 export interface ParallelAdapterOptions {
 	readonly product?: ParallelProduct;

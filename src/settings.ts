@@ -1,8 +1,9 @@
 import { defaultKeys, validCredential, type SecretName } from "./credentials";
 import { SEARCH_BACKENDS } from "./contracts";
+import { PARALLEL_PRODUCTS } from "./parallel";
 
 const products = [
-	"native", "parallel/fast", "parallel/basic", "parallel/advanced", "exa/lite", "exa/auto",
+	"native", ...PARALLEL_PRODUCTS.map(mode => `parallel/${mode}` as const), "exa/lite", "exa/auto",
 	...SEARCH_BACKENDS.filter(id => id !== "parallel" && id !== "exa"),
 ] as const;
 type Product = typeof products[number];

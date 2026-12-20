@@ -7,7 +7,7 @@ import { createExaProvider } from "./exa";
 import { createCloudflareProvider, type CloudflareUpstream } from "./cloudflare";
 import { createGeminiProvider } from "./gemini";
 import { createOpenAIProvider } from "./openai";
-import { createParallelProvider } from "./parallel";
+import { createParallelProvider, PARALLEL_PRODUCTS } from "./parallel";
 import { createMetaProvider } from "./meta";
 import { createSearchRouter } from "./router";
 import { createXProvider } from "./x";
@@ -76,6 +76,11 @@ export async function createProviderRegistry(agentDir: string, config: Awaited<R
 			const name = credential ?? defaultKeys[backend];
 			if (credentials.has(name)) providers.push(directProvider(name, create));
 		}
+		const product = PARALLEL_PRODUCTS.find(mode => provider === `parallel/${mode}`);
+		if (product) {
+			add("parallel", apiKey => createParallelProvider({ apiKey, product }));
+			continue;
+		}
 		switch (provider) {
 			case "native": providers.push("native"); break;
 			case "firecrawl": providers.push(createFirecrawlProvider()); break;
@@ -85,10 +90,6 @@ export async function createProviderRegistry(agentDir: string, config: Awaited<R
 			case "x": add("x", bearerToken => createXProvider({ bearerToken })); break;
 			case "exa/lite": case "exa/auto":
 				add("exa", apiKey => createExaProvider({ apiKey, product: provider === "exa/lite" ? "lite" : "auto" }));
-				break;
-			case "parallel/fast": case "parallel/basic": case "parallel/advanced":
-				add("parallel", apiKey => createParallelProvider({ apiKey,
-					product: provider === "parallel/fast" ? "fast" : provider === "parallel/basic" ? "basic" : "advanced" }));
 				break;
 			default: {
 				const adapter = native.find(p => p.id === provider);

@@ -171,6 +171,16 @@ describe("extension registration", () => {
 		expect(calls).toBe(1);
 	});
 
+	it("dispatches an explicit Parallel Turbo route without upgrading it", async () => {
+		await configure("parallel/turbo");
+		process.env.PARALLEL_API_KEY = "test";
+		globalThis.fetch = (async (_url: unknown, init: RequestInit) => {
+			expect(JSON.parse(String(init.body)).mode).toBe("turbo");
+			return Response.json({ results: [{ url: "https://example.org/" }] });
+		}) as unknown as typeof fetch;
+		expect((await (await register()).search()).details?.provider).toBe("parallel");
+	});
+
 	it("batches related terms in one Parallel call without splitting fallback or losing filters", async () => {
 		await configure("exa/lite", "parallel/fast", "native");
 		process.env.PARALLEL_API_KEY = "test";
