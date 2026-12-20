@@ -24,6 +24,26 @@ test.each(["parallel", "exa", "deepseek", "x", "cloudflare", "gemini"])("402 is 
 	})).rejects.toMatchObject({ status: 402, retryable: false, kind: known ? "rateLimit" : "http", fallbackSafe: known });
 });
 
+test.each([200, 402, 429])("cancellation wins when HTTP %i resolves after abort", async status => {
+	const controller = new AbortController();
+	let closed = false;
+	await expect(postJson({
+		provider: "parallel", url: "https://example.test", headers: {}, signal: controller.signal,
+		fetchImpl: async () => {
+			controller.abort();
+			return new Response(new ReadableStream({ cancel() { closed = true; } }), { status });
+		},
+	})).rejects.toMatchObject({ kind: "canceled", fallbackSafe: false });
+	expect(closed).toBe(true);
+});
+
+test("Retry-After accepts HTTP dates but not arbitrary date strings", () => {
+	const parse = (value: string) => parseProviderRateLimits(new Headers({ "retry-after": value }))?.retryAfterMs;
+	expect(parse("9999-12-31")).toBeUndefined();
+	expect(parse(new Date(Date.now() + 60_000).toUTCString())).toBeGreaterThan(0);
+	expect(parse("Sun, 06 Nov 1994 08:49:37 GMT")).toBe(0);
+});
+
 test("keeps quota windows aligned and rejects overflowing retry delays", () => {
 	expect(parseProviderRateLimits(new Headers({ "x-ratelimit-limit": "10,,30", "x-ratelimit-remaining": "9,0,29" }))?.windows).toEqual([
 		{ limit: 10, remaining: 9, scope: "window-0" },

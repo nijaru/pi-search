@@ -430,23 +430,19 @@ export async function executeSearch(
 		searchTimeoutMs(provider.id, { ...options, deadline, signal: controller.signal });
 		return provider.search(normalized, controller.signal, { ...options.context, deadline });
 	});
+	let usage: SearchResponse["usage"];
 	try {
 		const response = await Promise.race([providerCall, timedOut, canceled]);
-		// A synchronous provider or normalization can overrun the deadline before
-		// the event loop runs the timer. Preserve known usage on that late failure.
-		const checkCompletion = () => {
-			try { searchTimeoutMs(provider.id, { ...options, deadline }); }
-			catch (error) {
-				const failure = toSearchToolError(error, provider.id);
-				throw new SearchToolError(failure.code, failure.message.slice(failure.code.length + 2), { ...failure, usage: response.usage });
-			}
-		};
-		checkCompletion();
+		usage = response.usage;
+		// Synchronous work can overrun the deadline before the timer runs.
+		searchTimeoutMs(provider.id, { ...options, deadline });
 		const cleaned = cleanupSearchResponse(response, normalized, provider.id);
-		checkCompletion();
+		searchTimeoutMs(provider.id, { ...options, deadline });
 		return cleaned;
 	} catch (error) {
-		throw toSearchToolError(error, provider.id);
+		const failure = toSearchToolError(error, provider.id);
+		if (usage === undefined || failure.usage !== undefined) throw failure;
+		throw new SearchToolError(failure.code, failure.message.slice(failure.code.length + 2), { ...failure, usage });
 	} finally {
 		if (timeoutId !== undefined) {
 			clearTimeout(timeoutId);

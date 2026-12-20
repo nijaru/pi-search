@@ -37,8 +37,10 @@ function retryAfterMs(headers: Headers): number | undefined {
 		const value = Number(retryAfter) * 1_000;
 		return Number.isFinite(value) ? Math.max(0, Math.round(value)) : undefined;
 	}
+	// Date.parse also accepts unrelated strings like "9999-12-31".
 	const date = Date.parse(retryAfter);
-	return Number.isFinite(date) ? Math.max(0, date - Date.now()) : undefined;
+	if (!Number.isFinite(date) || new Date(date).toUTCString() !== retryAfter.trim()) return undefined;
+	return Math.max(0, date - Date.now());
 }
 
 /** Retry delay from provider headers, in milliseconds, when present. */
@@ -133,33 +135,25 @@ export async function postJson(options: JsonRequestOptions): Promise<JsonRespons
 	}
 
 	const metadata = requestMetadata(response);
-	if (response.status === 401 || response.status === 403) {
+	if (options.signal.aborted || !response.ok) {
 		await cancelResponseBody(response);
-		throw createProviderError({ provider: options.provider, kind: "auth", fallbackSafe: true, message: `${options.provider} search authentication failed (HTTP ${response.status})`, status: response.status, retryable: false, ...metadata });
-	}
-	// Only these APIs document 402 as a refusal before processing. Gateways
-	// and model-mediated endpoints may have different billing semantics.
-	if (response.status === 402 && ["parallel", "exa", "deepseek", "x"].includes(options.provider)) {
-		await cancelResponseBody(response);
-		throw createProviderError({
-			provider: options.provider, kind: "rateLimit", status: 402, retryable: false, fallbackSafe: true,
-			message: `${options.provider} search has insufficient available credits (HTTP 402)`, ...metadata,
-		});
-	}
-	if (response.status === 429) {
-		await cancelResponseBody(response);
-		throw createProviderError({ provider: options.provider, kind: "rateLimit", message: `${options.provider} search rate limit exceeded`, status: response.status, retryable: true, ...metadata });
-	}
-	if (response.status < 200 || response.status >= 300) {
-		await cancelResponseBody(response);
-		throw createProviderError({
-			provider: options.provider,
-			kind: response.status === 400 || response.status === 422 ? "badRequest" : "http",
-			message: `${options.provider} search failed with HTTP ${response.status}`,
-			status: response.status,
-			retryable: response.status === 408 || response.status === 425 || response.status >= 500,
-			...metadata,
-		});
+		if (options.signal.aborted) {
+			throw createProviderError({ provider: options.provider, kind: "canceled", message: "Search canceled", retryable: false, ...metadata });
+		}
+		const { status } = response;
+		const reject = (kind: "auth" | "rateLimit" | "badRequest" | "http", message: string, retryable: boolean) =>
+			createProviderError({ provider: options.provider, kind, message, status, retryable,
+				fallbackSafe: kind === "auth" || kind === "rateLimit", ...metadata });
+		if (status === 401 || status === 403) {
+			throw reject("auth", `${options.provider} search authentication failed (HTTP ${status})`, false);
+		}
+		// Only these APIs document 402 as a refusal before processing.
+		if (status === 402 && ["parallel", "exa", "deepseek", "x"].includes(options.provider)) {
+			throw reject("rateLimit", `${options.provider} search has insufficient available credits (HTTP 402)`, false);
+		}
+		if (status === 429) throw reject("rateLimit", `${options.provider} search rate limit exceeded`, true);
+		throw reject(status === 400 || status === 422 ? "badRequest" : "http",
+			`${options.provider} search failed with HTTP ${status}`, status === 408 || status === 425 || status >= 500);
 	}
 
 	try {

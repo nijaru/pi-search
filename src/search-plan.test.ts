@@ -41,6 +41,17 @@ test("a keyless Firecrawl outage advances to an admitted alternative", async () 
 	await expect(executeSearchPlan({ providers: [primary] }, { query: "q" })).rejects.toMatchObject({ kind: "http", status: 503 });
 });
 
+test("cleanup failures retain reported usage and never dispatch a second provider", async () => {
+	let calls = 0;
+	const primary = adapter("parallel", async (...args) => ({
+		...await success(...args), appliedOptions: undefined as never, usage: { costUsd: 0.001 },
+	}));
+	const fallback = adapter("exa", async (...args) => { calls++; return success(...args); });
+	await expect(executeSearchPlan({ providers: [primary, fallback] }, { query: "q" }))
+		.rejects.toMatchObject({ usage: { costUsd: 0.001 } });
+	expect(calls).toBe(0);
+});
+
 test("provider-reported usage prevents fallback even after an otherwise safe HTTP rejection", async () => {
 	let alternatives = 0;
 	const primary = adapter("openai", async () => { throw createProviderError({ provider: "openai", kind: "rateLimit", status: 429, message: "reported", usage: { costUsd: 0 }, retryable: true }); });
