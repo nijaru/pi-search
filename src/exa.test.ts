@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { createProviderError } from "./errors";
+import { executeSearchPlan } from "./search";
 import { createExaProvider, type ExaAdapterOptions } from "./exa";
 
 const payload = {
@@ -24,7 +24,6 @@ describe("ExaProvider", () => {
 			return response(payload, 200, { "content-type": "application/json", "x-request-id": "exa-header", "x-ratelimit-limit": "10", "x-ratelimit-remaining": "7", "x-ratelimit-reset": "60" });
 		} });
 		const result = await configured.search({ query: "latest TypeScript release", maxResults: 1, domains: { include: ["example.com"] }, dateRange: { from: "2026-01-01", to: "2026-01-02" } }, new AbortController().signal, {});
-		expect(configured.profile.estimatedCostUsd).toBe(0.004);
 		expect(seenBody).toMatchObject({ type: "lite", query: "latest TypeScript release", numResults: 1, includeDomains: ["example.com"], startPublishedDate: "2026-01-01T00:00:00.000Z", endPublishedDate: "2026-01-02T23:59:59.999Z", contents: { highlights: true } });
 		expect(result).toMatchObject({ provider: "exa", requestId: "exa-header", usage: { costUsd: 0.007, rateLimits: { windows: [{ limit: 10, remaining: 7, resetAfterMs: 60_000 }] } }, appliedOptions: ["maxResults", "mode", "domains", "dateRange"] });
 		expect(result.results[0]).toMatchObject({ url: "https://example.com/page", excerpt: "A useful excerpt.", excerptKind: "provider-excerpt", sourceId: "result-1" });
@@ -37,7 +36,6 @@ describe("ExaProvider", () => {
 				body = JSON.parse(String(init?.body));
 				return response(payload);
 			} });
-			expect(configured.profile.estimatedCostUsd).toBe(product === "auto" ? 0.007 : 0.004);
 			for (const mode of ["keyword", "fresh"] as const) {
 				const request = { query: "q", mode, objective: "Find primary sources", domains: { exclude: ["example.org"] }, dateRange: { from: "2026-01-01" } };
 				const result = await configured.search(request, new AbortController().signal, {});
@@ -56,9 +54,21 @@ describe("ExaProvider", () => {
 		await expect(refused.search({ query: "q" }, new AbortController().signal, {})).rejects.toMatchObject({
 			provider: "exa", kind: "rateLimit", status: 402, fallbackSafe: true, retryable: false, requestId: "exa-402", retryAfterMs: 3000,
 		});
-		const billed = createProviderError({ provider: "exa", kind: "http", message: "billed", status: 402, retryable: false, usage: { costUsd: 0.004 } });
-		const failed = provider({ fetchImpl: async () => { throw billed; } });
-		await expect(failed.search({ query: "q" }, new AbortController().signal, {})).rejects.toBe(billed);
+	});
+
+	it.each([402, 429, 200])("preserves reported usage without fallback on HTTP %i with no usable results", async status => {
+		const failed = provider({ fetchImpl: async () => response({ results: null, costDollars: { total: 0.004 } }, status) });
+		let calls = 0;
+		const next = provider({ fetchImpl: async () => { calls++; return response(payload); } });
+		await expect(executeSearchPlan({ providers: [failed, next] }, { query: "q" }))
+			.rejects.toMatchObject({ usage: { costUsd: 0.004 }, fallbackSafe: false });
+		expect(calls).toBe(0);
+	});
+
+	it("stops when a refusal body cannot be checked for usage", async () => {
+		const failed = provider({ fetchImpl: async () => new Response('{"costDollars":', { status: 402 }) });
+		await expect(failed.search({ query: "q" }, new AbortController().signal, {}))
+			.rejects.toMatchObject({ status: 402, kind: "malformed", fallbackSafe: false });
 	});
 
 	it("rejects unsupported social constraints before network access", async () => {

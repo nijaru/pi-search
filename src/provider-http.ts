@@ -1,4 +1,4 @@
-import type { ProviderId, ProviderRateLimitInfo, ProviderRateLimitWindow } from "./contracts";
+import type { ProviderId, ProviderRateLimitInfo, ProviderRateLimitWindow, ProviderUsage } from "./contracts";
 import { createProviderError, isProviderError } from "./errors";
 import { cancelResponseBody, readBoundedResponseText } from "./http";
 import { normalizeSearchUrl } from "./search-cleanup";
@@ -16,6 +16,7 @@ export interface JsonRequestOptions {
 	readonly signal: AbortSignal;
 	readonly fetchImpl: SearchHttpFetch;
 	readonly maxResponseBytes?: number;
+	readonly rejectionUsage?: (payload: unknown) => ProviderUsage | undefined;
 }
 
 export interface JsonResponse {
@@ -136,14 +137,28 @@ export async function postJson(options: JsonRequestOptions): Promise<JsonRespons
 
 	const metadata = requestMetadata(response);
 	if (options.signal.aborted || !response.ok) {
-		await cancelResponseBody(response);
+		let usage: ProviderUsage | undefined;
+		if (!options.signal.aborted && options.rejectionUsage) {
+			try {
+				const text = await readBoundedResponseText(response, options.maxResponseBytes ?? DEFAULT_SEARCH_PROVIDER_RESPONSE_BYTES, options.signal);
+				if (text.trim()) usage = options.rejectionUsage(JSON.parse(text));
+			} catch {
+				// An unreadable billing response cannot establish a safe refusal.
+				if (!options.signal.aborted) throw createProviderError({
+					provider: options.provider, kind: "malformed", status: response.status, retryable: false,
+					message: `${options.provider} returned an unreadable error response (HTTP ${response.status})`, ...metadata,
+				});
+			}
+		} else {
+			await cancelResponseBody(response);
+		}
 		if (options.signal.aborted) {
 			throw createProviderError({ provider: options.provider, kind: "canceled", message: "Search canceled", retryable: false, ...metadata });
 		}
 		const { status } = response;
 		const reject = (kind: "auth" | "rateLimit" | "badRequest" | "http", message: string, retryable: boolean) =>
 			createProviderError({ provider: options.provider, kind, message, status, retryable,
-				fallbackSafe: kind === "auth" || kind === "rateLimit", ...metadata });
+				usage, fallbackSafe: usage === undefined && (kind === "auth" || kind === "rateLimit"), ...metadata });
 		if (status === 401 || status === 403) {
 			throw reject("auth", `${options.provider} search authentication failed (HTTP ${status})`, false);
 		}

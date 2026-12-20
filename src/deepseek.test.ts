@@ -205,9 +205,9 @@ describe("DeepSeekProvider", () => {
 		expect(calls).toBe(1);
 	});
 
-	it("publishes the per-request estimate without inventing reported cost", async () => {
+	it("does not invent a reported cost for per-request billing", async () => {
 		const configured = provider({ fetchImpl: async () => response(payload) });
-		expect(configured.profile).toMatchObject({ costModel: "per-request", estimatedCostUsd: 0.00075 });
+		expect(configured.profile).toMatchObject({ costModel: "per-request" });
 		const result = await configured.search({ query: "q" }, new AbortController().signal, {});
 		expect(result.usage).toBeUndefined();
 	});

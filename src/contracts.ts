@@ -90,10 +90,8 @@ export interface ProviderContext {
 
 /**
  * Operational information used by the router for bounded provider selection.
- * Estimates are advisory; actual usage belongs in `SearchResponse.usage`.
  */
 export interface ProviderProfile {
-	readonly estimatedCostUsd?: number;
 	readonly costModel: "free" | "per-request" | "usage-based" | "unknown";
 	/** Direct credentials are supplied at construction, from env or a user command. */
 	readonly auth: "none" | "direct" | "modelRegistry";

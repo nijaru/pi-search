@@ -16,9 +16,6 @@ import { searchObjective, validateSearchRequest } from "./search";
 
 export const EXA_SEARCH_ENDPOINT = "https://api.exa.ai/search";
 export const DEFAULT_EXA_RESPONSE_BYTES = 4 * 1024 * 1024;
-/** Current published cost for one standard search returning up to 10 results. */
-export const EXA_ESTIMATED_SEARCH_COST_USD = 0.004;
-
 export type ExaProduct = "lite" | "auto";
 
 export interface ExaAdapterOptions {
@@ -75,10 +72,6 @@ export function buildExaRequest(request: SearchRequest, product: ExaProduct = "l
 	};
 }
 
-function malformed(message: string): never {
-	throw createProviderError({ provider: "exa", kind: "malformed", message: `Exa returned a malformed response (${message})`, retryable: false });
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -97,15 +90,21 @@ function excerptFromRecord(record: Record<string, unknown>): SearchExcerpt {
 	return summary === undefined ? {} : { excerpt: summary, excerptKind: "provider-summary" };
 }
 
-function costFromResponse(value: unknown): number | undefined {
-	if (!isRecord(value)) return undefined;
-	const total = value.total;
-	return typeof total === "number" && Number.isFinite(total) && total >= 0 ? total : undefined;
+function exaUsage(payload: unknown, rateLimits?: ProviderRateLimitInfo) {
+	const total = isRecord(payload) && isRecord(payload.costDollars) ? payload.costDollars.total : undefined;
+	const costUsd = typeof total === "number" && Number.isFinite(total) && total >= 0 ? total : undefined;
+	if (costUsd === undefined && rateLimits === undefined) return undefined;
+	return { ...(costUsd === undefined ? {} : { costUsd }), ...(rateLimits === undefined ? {} : { rateLimits }) };
 }
 
 function normalizeExaResponse(payload: unknown, request: SearchRequest, metadata: { readonly requestId?: string; readonly rateLimits?: ProviderRateLimitInfo }): SearchResponse {
 	const normalized = validateSearchRequest(request);
 	const root = objectValue(payload, "response", "exa");
+	const usage = exaUsage(root, metadata.rateLimits);
+	const requestId = metadata.requestId ?? optionalString(root.requestId, 500);
+	function malformed(message: string): never {
+		throw createProviderError({ provider: "exa", kind: "malformed", message: `Exa returned a malformed response (${message})`, retryable: false, usage, requestId });
+	}
 	if (!Array.isArray(root.results)) return malformed("results is not an array");
 	const results: SearchResult[] = [];
 	let discarded = 0;
@@ -134,20 +133,13 @@ function normalizeExaResponse(payload: unknown, request: SearchRequest, metadata
 		});
 	}
 	if (discarded > 0 && results.length === 0) return malformed("results contained no parseable HTTP URLs");
-	// Billing metadata is useful but non-essential. Ignore an invalid optional
-	// cost object rather than turning a successful search into a hard failure.
-	const costUsd = costFromResponse(root.costDollars);
-	const bodyRequestId = optionalString(root.requestId, 500);
-	const usage = costUsd === undefined && metadata.rateLimits === undefined
-		? undefined
-		: { ...(costUsd === undefined ? {} : { costUsd }), ...(metadata.rateLimits === undefined ? {} : { rateLimits: metadata.rateLimits }) };
 	return {
 		query: normalized.query,
-		results: results.slice(0, normalized.maxResults ?? 10),
+		results,
 		provider: "exa",
 		appliedOptions: [],
 		warnings: discarded > 0 ? [{ code: "partial-results", message: `Exa discarded ${discarded} malformed result entr${discarded === 1 ? "y" : "ies"}` }] : [],
-		...(metadata.requestId === undefined && bodyRequestId === undefined ? {} : { requestId: metadata.requestId ?? bodyRequestId }),
+		...(requestId === undefined ? {} : { requestId }),
 		...(usage === undefined ? {} : { usage }),
 	};
 }
@@ -155,7 +147,7 @@ function normalizeExaResponse(payload: unknown, request: SearchRequest, metadata
 export class ExaProvider implements Provider {
 	readonly id = "exa" as const;
 	readonly capabilities = capabilities;
-	readonly profile: ProviderProfile;
+	readonly profile: ProviderProfile = { auth: "direct", costModel: "usage-based" };
 	readonly validateRequest: (request: SearchRequest) => ExaRequestPlan;
 	private readonly apiKey?: string;
 	private readonly endpoint: string;
@@ -165,7 +157,6 @@ export class ExaProvider implements Provider {
 	constructor(options: ExaAdapterOptions) {
 		const { product } = options;
 		this.validateRequest = request => buildExaRequest(request, product);
-		this.profile = { auth: "direct", costModel: "usage-based", estimatedCostUsd: product === "auto" ? 0.007 : EXA_ESTIMATED_SEARCH_COST_USD };
 		this.apiKey = options.apiKey;
 		this.endpoint = options.endpoint ?? EXA_SEARCH_ENDPOINT;
 		this.fetchImpl = options.fetchImpl ?? (fetch as SearchHttpFetch);
@@ -183,6 +174,7 @@ export class ExaProvider implements Provider {
 			signal,
 			fetchImpl: this.fetchImpl,
 			maxResponseBytes: this.maxResponseBytes,
+			rejectionUsage: exaUsage,
 		});
 		const response = normalizeExaResponse(result.payload, normalized, result);
 		return { ...response, product: plan.body.type, appliedOptions: plan.appliedOptions };

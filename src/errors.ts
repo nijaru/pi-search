@@ -167,27 +167,3 @@ export function toSearchToolError(error: unknown, provider: ProviderId): SearchT
 	const message = error instanceof Error ? error.message : "Unknown search failure";
 	return new SearchToolError("WEB_SEARCH_UNKNOWN", message, { provider, kind: "unknown" });
 }
-
-export interface SearchToolFailureDetails {
-	readonly code: SearchToolErrorCode;
-	readonly provider?: ProviderId;
-	readonly kind?: ProviderError["kind"];
-	readonly retryable?: boolean;
-	readonly status?: number;
-	readonly requestId?: RequestId;
-	readonly retryAfterMs?: number;
-	readonly rateLimits?: ProviderRateLimitInfo;
-}
-
-export function searchToolFailureDetails(error: SearchToolError): SearchToolFailureDetails {
-	return {
-		code: error.code,
-		...(error.provider === undefined ? {} : { provider: error.provider }),
-		...(error.kind === undefined ? {} : { kind: error.kind }),
-		...(error.retryable === undefined ? {} : { retryable: error.retryable }),
-		...(error.status === undefined ? {} : { status: error.status }),
-		...(error.requestId === undefined ? {} : { requestId: error.requestId }),
-		...(error.retryAfterMs === undefined ? {} : { retryAfterMs: error.retryAfterMs }),
-		...(error.rateLimits === undefined ? {} : { rateLimits: error.rateLimits }),
-	};
-}

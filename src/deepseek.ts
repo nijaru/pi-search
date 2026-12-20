@@ -18,8 +18,6 @@ import { filterSearchResultsByDateRange } from "./search-cleanup";
 
 export const DEEPSEEK_SEARCH_ENDPOINT = "https://api.deepseek.com/v1/tools/search";
 export const DEFAULT_DEEPSEEK_RESPONSE_BYTES = 4 * 1024 * 1024;
-/** Current published price for one successful Search API request. */
-export const DEEPSEEK_ESTIMATED_SEARCH_COST_USD = 0.00075;
 /** DeepSeek counts query characters, including any operator clauses. */
 export const DEEPSEEK_MAX_QUERY_LENGTH = 128;
 const DEEPSEEK_MAX_SCORE = 3;
@@ -42,7 +40,6 @@ const capabilities: ProviderCapabilities = {
 const profile: ProviderProfile = {
 	auth: "direct",
 	costModel: "per-request",
-	estimatedCostUsd: DEEPSEEK_ESTIMATED_SEARCH_COST_USD,
 };
 
 function unsupported(message: string): never {
