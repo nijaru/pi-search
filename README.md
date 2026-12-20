@@ -57,6 +57,20 @@ distinguish the evidence you want from the search terms. Parallel and Exa
 receive it as a separate ranking goal; other routes use the query and warn.
 Keep private context out of both fields. A ranking goal is not a filter.
 
+For different phrasings of the same question, Parallel can run up to three
+related queries in **one request**, with one objective, one set of filters
+and one total result limit:
+
+```json
+{"query":["rust async drop","rust future cancellation"],"objective":"Find official docs on cancellation when dropping a future"}
+```
+
+A one-item array behaves like a string. Two or three distinct terms require
+a batch-capable route. Single-query routes are skipped, never called once
+per term. If none can handle the whole request, retry with one query.
+Results belong to the batch, not to individual terms. Use separate calls for
+unrelated questions.
+
 Use `mode: "fresh"` for a recency preference (not a live page refresh),
 `domains` or `dateRange` only for required restrictions, and `x` to search X posts:
 
@@ -264,7 +278,7 @@ stored only in Pi's model registry does not register it.
 
 ### Local and virtual models
 
-Search queries have a 2,000-character limit. The same small task-level schema
+Search queries have a 2,000-character limit (including ` | ` separators in a batch). The same small task-level schema
 is exposed regardless of installed credentials or chat provider; no endpoint
 detection or request rewriting is needed.
 

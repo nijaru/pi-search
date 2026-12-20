@@ -19,6 +19,7 @@ function unavailable(message: string, provider: ProviderId = "router"): never {
 }
 
 function unsupportedConstraint(provider: Provider, request: SearchRequest): string | undefined {
+	if (request.batch && !provider.capabilities.batch) return "multi-query search";
 	if ((request.domains?.include?.length || request.domains?.exclude?.length) && provider.capabilities.domainFilter !== true) return "domain filters";
 	if (request.domains?.include?.length && request.domains?.exclude?.length && provider.capabilities.combinedDomainFilters === false) return "combined domain filters";
 	if (request.executionModel !== undefined && provider.profile.auth !== "modelRegistry") return "an execution model";
@@ -110,7 +111,11 @@ export function createSearchRouter(options: SearchRouterOptions): SearchProvider
 		}
 		const [first, ...rest] = candidates;
 		if (!first && quota) throw quota;
-		if (!first) unavailable(`No eligible search provider; check search.providers, credentials and constraints${rejections.length ? ": " + rejections.join("; ") : ""}`);
+		if (!first) {
+			const advice = request.batch ? "retry with one query or configure a compatible batch route"
+				: "check search.providers, credentials and constraints";
+			unavailable(`No eligible search provider; ${advice}${rejections.length ? ": " + rejections.join("; ") : ""}`);
+		}
 		return { providers: [first, ...rest] };
 	};
 }

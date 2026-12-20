@@ -19,6 +19,8 @@ import {
 	executeSearchPlan,
 	searchPlan,
 	MAX_QUERY_LENGTH,
+	MAX_SEARCH_QUERIES,
+	searchTerms,
 	MAX_RESULTS,
 	MAX_SEARCH_DATE_LENGTH,
 	MAX_SEARCH_DOMAIN_COUNT,
@@ -53,8 +55,11 @@ const SocialSearchSchema = Type.Object(
 	{ additionalProperties: false, description: "Search X posts instead of the general web. Use {} for all accounts; optionally filter handles or request media understanding." },
 );
 
+const Query = Type.String({ minLength: 1, maxLength: MAX_QUERY_LENGTH });
 export const WebSearchParameters = Type.Object({
-	query: Type.String({ minLength: 1, maxLength: MAX_QUERY_LENGTH, description: "Focused natural-language or keyword query" }),
+	query: Type.Union([Query, Type.Array(Query, { minItems: 1, maxItems: MAX_SEARCH_QUERIES, uniqueItems: true })], {
+		description: "One focused query, or up to three distinct related phrasings for a single ranked result set on batch-capable routes. Use one query for widest compatibility.",
+	}),
 	objective: Type.Optional(Type.String({ minLength: 1, maxLength: MAX_QUERY_LENGTH, description: "Optional public ranking goal: which sources or facts to prioritize. Do not repeat the query or include private context." })),
 	maxResults: Type.Optional(Type.Integer({ minimum: 1, maximum: MAX_RESULTS, default: DEFAULT_TOOL_MAX_RESULTS, description: `Maximum number of sources (default ${DEFAULT_TOOL_MAX_RESULTS})` })),
 	domains: Type.Optional(SearchDomainsSchema),
@@ -374,7 +379,7 @@ function requestFromParams(params: WebSearchParams): SearchRequest {
 		}
 	}
 	return {
-		query: params.query,
+		...searchTerms(params.query),
 		objective: params.objective,
 		maxResults: params.maxResults ?? DEFAULT_TOOL_MAX_RESULTS,
 		domains: params.domains,
@@ -433,6 +438,10 @@ export function createWebSearchTool(
 		...webToolRenderers("Search", "Searching…", (args: WebSearchParams | undefined, theme) => {
 			let text = theme.fg("toolTitle", theme.bold("web_search"));
 			if (typeof args?.query === "string") text += theme.fg("accent", ` "${compactText(args.query, 120)}"`);
+			if (Array.isArray(args?.query)) {
+				const terms = args.query.filter(q => typeof q === "string");
+				text += theme.fg("accent", ` ${terms.length} queries: "${compactText(terms.join(" | "), 120)}"`);
+			}
 			const mode = args?.mode;
 			text += theme.fg("muted", ` · ${typeof mode === "string" ? compactText(mode, 40) : "auto"}`);
 			if (args?.x !== undefined) text += theme.fg("dim", " · X");

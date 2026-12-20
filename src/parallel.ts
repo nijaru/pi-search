@@ -28,6 +28,7 @@ export interface ParallelAdapterOptions {
 }
 
 const capabilities: ProviderCapabilities = {
+	batch: true,
 	keyword: true,
 	freshness: true,
 	semantic: true,
@@ -64,13 +65,14 @@ export function buildParallelRequest(request: SearchRequest, product: ParallelPr
 		...(normalized.dateRange?.from === undefined ? {} : { after_date: normalized.dateRange.from }),
 	};
 	const appliedOptions: SearchOption[] = ["maxResults", "mode"];
+	if (normalized.batch) appliedOptions.push("batch");
 	if (normalized.objective) appliedOptions.push("objective");
 	if (normalized.domains !== undefined && (normalized.domains.include !== undefined || normalized.domains.exclude !== undefined)) appliedOptions.push("domains");
 	if (normalized.dateRange !== undefined && normalized.dateRange.from !== undefined) appliedOptions.push("dateRange");
 	return {
 		body: {
 			...searchObjective(normalized),
-			search_queries: [normalized.query],
+			search_queries: normalized.batch ?? [normalized.query],
 			mode: product,
 			advanced_settings: {
 				max_results: maxResults,

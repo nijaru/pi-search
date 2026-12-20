@@ -5,6 +5,8 @@ import { cleanupSearchResponse, MAX_SEARCH_DOMAIN_LENGTH } from "./search-cleanu
 export const DEFAULT_MAX_RESULTS = 10;
 export const MAX_RESULTS = 20;
 export const MAX_QUERY_LENGTH = 2_000;
+export const MAX_SEARCH_QUERIES = 3;
+
 export const MAX_SEARCH_DOMAIN_COUNT = 20;
 export const MAX_SEARCH_DOMAIN_BYTES = 4_096;
 export const MAX_EXECUTION_MODEL_LENGTH = 500;
@@ -18,6 +20,20 @@ export const DEFAULT_SEARCH_TIMEOUT_MS = 60_000;
 
 function invalidRequest(message: string): SearchToolError {
 	return new SearchToolError("WEB_SEARCH_INVALID_REQUEST", message);
+}
+
+/** One result set and one text label; never flatten a batch for dispatch. */
+export function searchTerms(value: string | readonly string[]): Pick<SearchRequest, "query" | "batch"> {
+	if (typeof value === "string") return { query: value };
+	if (!Array.isArray(value) || value.length < 1 || value.length > MAX_SEARCH_QUERIES) {
+		throw invalidRequest(`Search query must be a string or 1–${MAX_SEARCH_QUERIES} related queries`);
+	}
+	const terms = Array.from(value, term => {
+		if (typeof term !== "string" || !term.trim()) throw invalidRequest("Every search query must be a nonempty string");
+		return term.trim();
+	});
+	if (new Set(terms).size !== terms.length) throw invalidRequest("Search queries must be distinct");
+	return terms.length === 1 ? { query: terms[0]! } : { query: terms.join(" | "), batch: terms };
 }
 
 export function normalizeSearchDomain(value: string, field = "domain"): string {
@@ -244,7 +260,7 @@ export function validateSearchRequest(request: SearchRequest): SearchRequest {
 	if (typeof request.query !== "string") {
 		throw invalidRequest("Search query must be a string");
 	}
-	const query = request.query.trim();
+	const { query, batch } = searchTerms(request.batch ?? request.query.trim());
 	if (query.length === 0) {
 		throw invalidRequest("Search query must not be empty");
 	}
@@ -291,7 +307,8 @@ export function validateSearchRequest(request: SearchRequest): SearchRequest {
 	return {
 		...request,
 		query,
-		objective: objective === query ? undefined : objective,
+		batch,
+		objective: objective && (objective === query || batch?.includes(objective)) ? undefined : objective,
 		mode,
 		maxResults,
 		executionModel,
@@ -360,6 +377,10 @@ export async function executeSearch(
 	options: ExecuteSearchOptions = {},
 ): Promise<SearchResponse> {
 	const normalized = validateSearchRequest(request);
+	if (normalized.batch && !provider.capabilities.batch) {
+		throw toSearchToolError(createProviderError({ provider: provider.id, kind: "unsupported", retryable: false,
+			fallbackSafe: true, message: "This provider requires a single query" }), provider.id);
+	}
 	const timeoutMs = searchTimeoutMs(provider.id, options);
 	const deadline = Date.now() + timeoutMs;
 

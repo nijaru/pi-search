@@ -171,6 +171,36 @@ describe("extension registration", () => {
 		expect(calls).toBe(1);
 	});
 
+	it("batches related terms in one Parallel call without splitting fallback or losing filters", async () => {
+		await configure("exa/lite", "parallel/fast", "native");
+		process.env.PARALLEL_API_KEY = "test";
+		process.env.EXA_API_KEY = "unused";
+		const calls: string[] = [];
+		globalThis.fetch = (async (url: unknown, init: RequestInit) => {
+			calls.push(String(url));
+			expect(JSON.parse(String(init.body))).toMatchObject({
+				mode: "fast", search_queries: ["rust async", "rust futures", "rust await"],
+				objective: "Find the language reference",
+				advanced_settings: { max_results: 2, source_policy: { include_domains: ["example.org"] } },
+			});
+			if (calls.length > 1) return new Response(null, { status: 429 });
+			return Response.json({ search_id: "batch-1", results: [{ url: "https://example.org/" }] });
+		}) as unknown as typeof fetch;
+		const { tools } = await register();
+		const search = (to?: string) => tools.get("web_search")!.execute("c", {
+			query: [" rust async ", "rust futures", "rust await"], objective: "Find the language reference",
+			domains: { include: ["example.org"] }, maxResults: 2, dateRange: to ? { to } : undefined,
+		}, undefined, undefined, {} as never);
+		const result = await search();
+		expect(result.details).toMatchObject({ attemptedProviders: ["parallel"], requestId: "batch-1",
+			query: "rust async | rust futures | rust await", results: [{ searchQuery: "rust async | rust futures | rust await" }] });
+		expect(result.details?.appliedOptions).toContain("batch");
+		expect(calls).toEqual(["https://api.parallel.ai/v1/search"]);
+		await expect(search("2026-01-01")).rejects.toThrow(/retry with one query/);
+		await expect(search()).rejects.toMatchObject({ code: "WEB_SEARCH_RATE_LIMIT" });
+		expect(calls).toHaveLength(2);
+	});
+
 	it("keeps combined domain filters on Parallel Fast and enforces exclusions locally", async () => {
 		await configure("parallel/fast", "exa/lite");
 		process.env.PARALLEL_API_KEY = "test";

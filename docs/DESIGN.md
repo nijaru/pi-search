@@ -11,7 +11,10 @@ Exactly two ordinary Pi tools are registered:
 - `web_search`: bounded source results with explicit text provenance.
 - `web_fetch`: bounded extraction of a selected URL.
 
-There are no other public tools. Pi owns multi-query orchestration.
+Pi orchestrates independent searches. A query array represents one retrieval
+with a shared result budget. Only adapters with native batching may receive it.
+The combined query label is for display and provenance, never a substitute
+for the individual terms in a backend request.
 
 Every retrieved text is untrusted. Search results are not proof that the
 extension read a page, and a citation is not proof that the cited claim is true.

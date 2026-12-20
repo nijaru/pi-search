@@ -21,6 +21,25 @@ test("search schema exposes only task-level controls", () => {
 	}
 });
 
+test("batch input is bounded and never flattened into a single-query provider", async () => {
+	expect(Check(WebSearchParameters, { query: ["a", "b", "c"] })).toBe(true);
+	for (const query of [[], ["a", "b", "c", "d"], ["a", "a"], ["a", 42]]) {
+		expect(Check(WebSearchParameters, { query })).toBe(false);
+	}
+	const seen: string[] = [];
+	const tool = createWebSearchTool(evidenceProvider(async request => {
+		seen.push(request.query);
+		return result(request);
+	}));
+	const search = (query: unknown) => tool.execute("c", { query } as never, undefined, undefined, {} as never);
+	for (const query of [[], ["a", "b", "c", "d"], ["a", " a "], ["a", " "], ["a", null], ["a", "b".repeat(2000)]]) {
+		await expect(search(query)).rejects.toMatchObject({ code: "WEB_SEARCH_INVALID_REQUEST" });
+	}
+	await expect(search(["a", "b"])).rejects.toThrow(/single query/);
+	await search([" only "]);
+	expect(seen).toEqual(["only"]);
+});
+
 test("validates the ranking goal, drops duplicate text and reports unsupported objectives", async () => {
 	const seen: (string | undefined)[] = [];
 	const tool = createWebSearchTool(evidenceProvider(async request => {

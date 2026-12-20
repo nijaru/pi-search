@@ -144,6 +144,8 @@ export interface ProviderUsage {
  * Installation preferences are not a universal vendor-quality ranking.
  */
 export interface ProviderCapabilities {
+	/** Can return one ranked result set for several queries in one request. */
+	readonly batch?: boolean;
 	/** Classic keyword / exact-match retrieval. */
 	readonly keyword?: boolean;
 	/** Freshness-sensitive retrieval. */
@@ -245,6 +247,8 @@ export type SearchAnswerMode = "auto" | "evidence";
 export interface SearchRequest {
 	/** Natural-language or keyword query. Required. */
 	readonly query: string;
+	/** Original terms for one native batch. query remains the display label. */
+	readonly batch?: readonly string[];
 	/** Optional ranking goal, distinct from the query, never a hard filter. */
 	readonly objective?: string;
 	/** Retrieval bias; default `auto`. */
@@ -279,6 +283,7 @@ export interface SearchRequest {
 
 /** Options whose handling must be visible in the normalized response. */
 export type SearchOption =
+	| "batch"
 	| "objective"
 	| "mode"
 	| "maxResults"
