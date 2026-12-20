@@ -27,8 +27,8 @@ const fetchDetails: FetchedContent = {
 const fixtures = [
 	{
 		tool: createWebSearchTool(provider), args: { query: `private${control}\nquery`, advanced: { provider: "brave" } },
-		details: searchDetails, progress: "Searching…", summary: "! Searched · 1 result · 1 warning", error: "× Search failed",
-		goodDetails: { ...searchDetails, warnings: [] }, goodSummary: "Searched · 1 result",
+		details: searchDetails, progress: "Searching…", summary: "! Searched · 1 result · 1 warning · brave", error: "× Search failed",
+		goodDetails: { ...searchDetails, warnings: [] }, goodSummary: "Searched · 1 result · brave",
 		input: 'web_search "private query"', expanded: ["brave", "https://example.test/source", "Search result title", "Search excerpt", "Provider answer", "Search warning detail"],
 	},
 	{
@@ -65,6 +65,15 @@ function expandedText(row: ToolExecutionComponent, width = 100): string {
 beforeAll(() => initTheme("dark", false));
 
 describe("web tool transcript rows", () => {
+	it("shows the selected product, batch size, elapsed time and only reported cost", () => {
+		const row = toolRow(createWebSearchTool(provider));
+		const details = { ...searchDetails, provider: "parallel", product: "fast", batchSize: 3, latencyMs: 642, warnings: [] };
+		row.updateResult({ content: [], isError: false, details });
+		expect(collapsedLine(row, 80)).toBe("Searched · 1 result · parallel/fast · 3 queries · 642ms");
+		row.updateResult({ content: [], isError: false, details: { ...details, provider: "exa", product: "lite", batchSize: undefined, usage: { costUsd: 0.004 } } });
+		expect(collapsedLine(row, 80)).toBe("Searched · 1 result · exa/lite · 642ms · $0.004");
+	});
+
 	for (const fixture of fixtures) {
 		const { tool, args, details, goodDetails, goodSummary, progress, summary, error, input, expanded } = fixture;
 		it(`${tool.name} stays on one row while pending, streaming, and settled`, () => {

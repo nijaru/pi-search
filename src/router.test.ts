@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { Provider, ProviderContext, SearchRequest, SearchResponse } from "./contracts";
+import type { Provider, ProviderContext, SearchRequest } from "./contracts";
 import { createSearchRouter } from "./router";
 import { executeSearchPlan } from "./search";
 import { createProviderError } from "./errors";
@@ -21,13 +21,12 @@ const xaiModel = model("xai", "openai-responses");
 function context(active?: ReturnType<typeof model>, available = [codexModel, openaiModel, googleModel, xaiModel]): any {
 	return { model: active, modelRegistry: { getAvailable: () => available } };
 }
-const codex = provider("openai-codex", { freshness: true, domainFilter: true }, true);
-const openai = provider("openai", { freshness: true, domainFilter: true }, true);
-const gemini = provider("gemini", { freshness: true }, true);
+const codex = provider("openai-codex", { domainFilter: true }, true);
+const openai = provider("openai", { domainFilter: true }, true);
+const gemini = provider("gemini", {}, true);
 const xai = provider("xai", { domainFilter: true }, true);
 const xaiX = provider("xai-x", { social: true, dateFilter: true, handleFilter: true, mediaUnderstanding: true }, true);
-const exa = provider("exa", { semantic: true, domainFilter: true, dateFilter: true });
-const deepseek = provider("deepseek", { domainFilter: true, dateFilter: true });
+const exa = provider("exa", { domainFilter: true, dateFilter: true });
 const brave = provider("brave", { domainFilter: true });
 const guarded = (allowed: () => boolean): Provider => ({
 	...brave,

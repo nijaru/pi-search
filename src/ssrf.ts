@@ -113,7 +113,7 @@ export async function validateRemoteUrl(
 
 	const literalFamily = net.isIP(hostname);
 	if (literalFamily === 4 || literalFamily === 6) {
-		assertPublicAddress(hostname, hostname);
+		assertPublicAddress(hostname);
 		return { url, address: hostname, family: literalFamily };
 	}
 
@@ -138,7 +138,7 @@ export async function validateRemoteUrl(
 		if (actualFamily !== 4 && actualFamily !== 6 || entry.family !== actualFamily) {
 			throw new SafeFetchError({ kind: "ssrf", message: "Resolved address family is invalid" });
 		}
-		assertPublicAddress(address, hostname);
+		assertPublicAddress(address);
 	}
 	const first = addresses[0];
 	const firstAddress = normalizeHostname(first.address);
@@ -201,7 +201,7 @@ function normalizeHostname(hostname: string): string {
 	return hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
 }
 
-function assertPublicAddress(address: string, hostname: string): void {
+function assertPublicAddress(address: string): void {
 	const normalized = normalizeHostname(address);
 	const family = net.isIP(normalized);
 	if (family !== 4 && family !== 6) {

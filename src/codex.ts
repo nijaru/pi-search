@@ -30,11 +30,7 @@ export interface CodexAdapterOptions {
 }
 
 const capabilities: ProviderCapabilities = {
-	semantic: true,
-	freshness: true,
-	excerpts: true,
 	domainFilter: true,
-	nativeGrounding: true,
 	searchContextSize: true,
 	externalWebAccess: true,
 	userLocation: true,

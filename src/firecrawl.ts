@@ -4,7 +4,7 @@ import { httpSource, objectValue, optionalString, postJson, type SearchHttpFetch
 import { validateSearchRequest } from "./search";
 
 export const FIRECRAWL_SEARCH_ENDPOINT = "https://api.firecrawl.dev/v2/search";
-const capabilities: ProviderCapabilities = { keyword: true, excerpts: true, domainFilter: true, combinedDomainFilters: false };
+const capabilities: ProviderCapabilities = { domainFilter: true, combinedDomainFilters: false };
 const profile: ProviderProfile = { auth: "none", costModel: "free", estimatedCostUsd: 0 };
 
 function prepare(request: SearchRequest) {

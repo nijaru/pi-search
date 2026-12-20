@@ -93,7 +93,6 @@ export interface ProviderContext {
  * Estimates are advisory; actual usage belongs in `SearchResponse.usage`.
  */
 export interface ProviderProfile {
-	readonly typicalLatencyMs?: number;
 	readonly estimatedCostUsd?: number;
 	readonly costModel: "free" | "per-request" | "usage-based" | "unknown";
 	/** Direct credentials are supplied at construction, from env or a user command. */
@@ -146,14 +145,6 @@ export interface ProviderUsage {
 export interface ProviderCapabilities {
 	/** Can return one ranked result set for several queries in one request. */
 	readonly batch?: boolean;
-	/** Classic keyword / exact-match retrieval. */
-	readonly keyword?: boolean;
-	/** Freshness-sensitive retrieval. */
-	readonly freshness?: boolean;
-	/** Semantic or natural-language retrieval. */
-	readonly semantic?: boolean;
-	/** Returns source excerpts alongside the URL. */
-	readonly excerpts?: boolean;
 	/** Supports domain include/exclude filters. */
 	readonly domainFilter?: boolean;
 	/** False when includes and excludes are individually supported but cannot be combined. */
@@ -168,8 +159,6 @@ export interface ProviderCapabilities {
 	readonly combinedHandleFilters?: boolean;
 	/** Supports provider-side image/video understanding during search. */
 	readonly mediaUnderstanding?: boolean;
-	/** Uses a model's native grounding/search tool. */
-	readonly nativeGrounding?: boolean;
 	/** Supports provider-native search context sizing. */
 	readonly searchContextSize?: boolean;
 	/** Supports provider-native returned-token budgets. */
@@ -186,10 +175,7 @@ export interface ProviderCapabilities {
 
 // ─── Search ────────────────────────────────────────────────────────────────
 
-/**
- * How results should be ranked/retrieved. Mirrors the capability axes so the
- * router can pick a provider whose capabilities match the requested mode.
- */
+/** Soft ranking hint, not a routing constraint. */
 export type SearchMode = "auto" | "keyword" | "fresh";
 
 /**
@@ -382,6 +368,10 @@ export interface SearchResponse {
 	readonly answer?: SearchAnswer;
 	/** Bounded source pages fetched after search when requested. */
 	readonly sourceContents?: readonly FetchedContent[];
+	/** Configured product identifier, without credential or account names. */
+	readonly product?: string;
+	/** Number of terms in one native batch, not the number of API calls. */
+	readonly batchSize?: number;
 	/** Which adapter actually served the request. */
 	readonly provider: ProviderId;
 	/** Search backend behind a gateway adapter, when applicable. */

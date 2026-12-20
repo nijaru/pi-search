@@ -30,9 +30,6 @@ export interface ExaAdapterOptions {
 }
 
 const capabilities: ProviderCapabilities = {
-	freshness: true,
-	semantic: true,
-	excerpts: true,
 	domainFilter: true,
 	dateFilter: true,
 };
@@ -50,7 +47,7 @@ function exaDate(value: string, endOfDay: boolean): string {
 }
 
 export interface ExaRequestPlan {
-	readonly body: Record<string, unknown>;
+	readonly body: Record<string, unknown> & { type: ExaProduct };
 	readonly appliedOptions: readonly SearchOption[];
 }
 
@@ -188,7 +185,7 @@ export class ExaProvider implements Provider {
 			maxResponseBytes: this.maxResponseBytes,
 		});
 		const response = normalizeExaResponse(result.payload, normalized, result);
-		return { ...response, appliedOptions: plan.appliedOptions };
+		return { ...response, product: plan.body.type, appliedOptions: plan.appliedOptions };
 	}
 }
 

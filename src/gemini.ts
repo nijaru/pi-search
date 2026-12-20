@@ -31,9 +31,6 @@ export interface GeminiAdapterOptions {
 }
 
 const capabilities: ProviderCapabilities = {
-	freshness: true,
-	semantic: true,
-	nativeGrounding: true,
 };
 
 const profile: ProviderProfile = {

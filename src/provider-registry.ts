@@ -121,5 +121,6 @@ export async function createProviderRegistry(agentDir: string, config: Awaited<R
 		}
 	}
 	const route = createSearchRouter({ providers, native });
-	return { route, async shutdown() { stopped = true; await credentials.shutdown(); } };
+	const supportsBatch = providers.some(p => p !== "native" && p.capabilities.batch);
+	return { route, supportsBatch, async shutdown() { stopped = true; await credentials.shutdown(); } };
 }

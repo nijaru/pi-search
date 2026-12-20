@@ -30,10 +30,6 @@ export interface ParallelAdapterOptions {
 
 const capabilities: ProviderCapabilities = {
 	batch: true,
-	keyword: true,
-	freshness: true,
-	semantic: true,
-	excerpts: true,
 	domainFilter: true,
 	dateFilter: true,
 };
@@ -44,7 +40,7 @@ const profile: ProviderProfile = {
 };
 
 export interface ParallelRequestPlan {
-	readonly body: Record<string, unknown>;
+	readonly body: Record<string, unknown> & { mode: ParallelProduct };
 	readonly appliedOptions: readonly SearchOption[];
 }
 
@@ -165,7 +161,7 @@ export class ParallelProvider implements Provider {
 		const payload = result.payload !== null && typeof result.payload === "object" && !Array.isArray(result.payload) ? result.payload as Record<string, unknown> : undefined;
 		const searchId = typeof payload?.search_id === "string" ? payload.search_id : undefined;
 		const response = normalizeParallelResponse(result.payload, normalized, { requestId: result.requestId ?? searchId, ...(result.rateLimits === undefined ? {} : { rateLimits: result.rateLimits }) });
-		return { ...response, appliedOptions: plan.appliedOptions };
+		return { ...response, product: plan.body.mode, appliedOptions: plan.appliedOptions };
 	}
 }
 

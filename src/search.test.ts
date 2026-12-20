@@ -399,7 +399,7 @@ describe("search boundary", () => {
 		const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text } as never;
 		const collapsed = tool.renderResult!(result, { expanded: false, isPartial: false }, theme, { expanded: false, isPartial: false } as never).render(120);
 		const expanded = tool.renderResult!(result, { expanded: true, isPartial: false }, theme, { expanded: true, isPartial: false, args: { query: "q" }, outputPad: 0 } as never).render(120).join("\n");
-		expect(collapsed.map(line => line.trim())).toEqual(["Searched · 5 results"]);
+		expect(collapsed.map(line => line.trim())).toEqual([expect.stringMatching(/^Searched · 5 results · brave · \d+ms$/)]);
 		expect(expanded).toContain("Source 5");
 	});
 

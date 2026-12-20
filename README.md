@@ -34,6 +34,10 @@ Then it can read the page with `web_fetch`:
 Search snippets are not verified page quotations. Results distinguish provider
 excerpts, generated summaries, and text of unspecified origin. Fetched content
 reports its extraction path. Everything retrieved remains untrusted data.
+The search row shows the serving provider and product, batch size when
+applicable, latency and any reported dollar cost. Missing cost does not mean
+free. Expand the row for source details and fallback warnings.
+
 The search tool returns evidence only, with at most eight sources by default
 (up to 20 explicitly) and 1,000 characters per excerpt. Backend-generated answers
 are not exposed; Pi owns synthesis.

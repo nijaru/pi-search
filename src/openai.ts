@@ -72,11 +72,7 @@ const SEARCH_MODEL_EXCLUDED_SEGMENTS = new Set(["pro", "ultra"]);
 const SEARCH_MODEL_PREFERRED_SEGMENTS = new Set(["luna"]);
 
 const capabilities: ProviderCapabilities = {
-	keyword: true,
-	freshness: true,
-	excerpts: true,
 	domainFilter: true,
-	nativeGrounding: true,
 	searchContextSize: true,
 	returnTokenBudget: true,
 	externalWebAccess: true,

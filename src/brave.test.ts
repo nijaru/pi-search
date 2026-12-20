@@ -8,7 +8,6 @@ import {
 	createBraveProvider,
 	normalizeBraveResponse,
 } from "./brave";
-import type { SearchRequest } from "./contracts";
 
 function response(body: unknown, status = 200, headers: Record<string, string> = { "content-type": "application/json" }): Response {
 	return new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers });

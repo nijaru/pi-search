@@ -6,7 +6,7 @@ import type { FetchRequest } from "./contracts";
 import { SafeFetchError } from "./fetch-errors";
 import { fetchContent, MAX_FETCH_LENGTH, MAX_FETCH_OFFSET, validateFetchRequest } from "./fetcher";
 import type { DirectTransport } from "./direct-transport";
-import type { ResponseBody, TransportResponse } from "./ssrf";
+import type { ResponseBody } from "./ssrf";
 
 const publicLookup = async () => [{ address: "93.184.216.34", family: 4 as const }];
 

@@ -31,10 +31,6 @@ export interface MetaAdapterOptions {
 }
 
 const capabilities: ProviderCapabilities = {
-	freshness: true,
-	semantic: true,
-	excerpts: true,
-	nativeGrounding: true,
 	searchContextSize: true,
 	userLocation: true,
 };

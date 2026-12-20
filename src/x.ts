@@ -28,9 +28,6 @@ export interface XAdapterOptions {
 }
 
 const capabilities: ProviderCapabilities = {
-	keyword: true,
-	freshness: true,
-	excerpts: true,
 	social: true,
 	dateFilter: true,
 	handleFilter: true,

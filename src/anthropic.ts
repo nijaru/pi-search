@@ -40,12 +40,8 @@ export interface AnthropicAdapterOptions {
 }
 
 const capabilities: ProviderCapabilities = {
-	freshness: true,
-	semantic: true,
-	excerpts: true,
 	domainFilter: true,
 	combinedDomainFilters: false,
-	nativeGrounding: true,
 	userLocation: true,
 };
 

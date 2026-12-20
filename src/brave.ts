@@ -158,9 +158,6 @@ interface BraveResultPayload {
 }
 
 const capabilities: ProviderCapabilities = {
-	keyword: true,
-	freshness: true,
-	excerpts: true,
 	domainFilter: true,
 };
 

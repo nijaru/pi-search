@@ -36,7 +36,7 @@ export interface CloudflareAdapterOptions {
 	readonly maxResponseBytes?: number;
 }
 
-const capabilities: ProviderCapabilities = { semantic: true, excerpts: true };
+const capabilities: ProviderCapabilities = {};
 // BYOK agreements and gateway credits do not establish actual billed costs.
 const profile: ProviderProfile = { auth: "direct", costModel: "unknown" };
 const unsupportedOptions = [

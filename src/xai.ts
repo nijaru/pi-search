@@ -33,8 +33,8 @@ const MAX_XAI_WEB_DOMAINS = 5;
 
 function capabilities(tool: XAITool): ProviderCapabilities {
 	return tool === "x_search"
-		? { semantic: true, freshness: true, social: true, dateFilter: true, handleFilter: true, mediaUnderstanding: true, nativeGrounding: true }
-		: { semantic: true, freshness: true, domainFilter: true, combinedDomainFilters: false, nativeGrounding: true };
+		? { social: true, dateFilter: true, handleFilter: true, mediaUnderstanding: true }
+		: { domainFilter: true, combinedDomainFilters: false };
 }
 
 function xSearchDateBounds({ from, to }: NonNullable<SearchRequest["dateRange"]>): Record<string, string> {

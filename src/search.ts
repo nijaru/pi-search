@@ -473,6 +473,7 @@ export async function executeSearchPlan(
 ): Promise<SearchResponse & { readonly attemptedProviders: readonly ProviderId[] }> {
 	const normalized = validateSearchRequest(request);
 	const deadline = options.deadline ?? Date.now() + (options.timeoutMs ?? DEFAULT_SEARCH_TIMEOUT_MS);
+	const started = performance.now();
 	const attemptedProviders: ProviderId[] = [];
 	const failures: string[] = [];
 	for (const candidate of plan.providers) {
@@ -482,6 +483,8 @@ export async function executeSearchPlan(
 			const response = await attempt(candidate, normalized, { ...options, deadline });
 			return {
 				...response, attemptedProviders,
+				latencyMs: response.latencyMs ?? Math.round(performance.now() - started),
+				...(normalized.batch ? { batchSize: normalized.batch.length } : {}),
 				warnings: failures.length === 0 ? response.warnings : [
 					...response.warnings,
 					{ code: "provider-fallback", message: `Used ${candidate.id} after safe failures: ${failures.join("; ")}` },

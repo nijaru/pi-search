@@ -35,9 +35,6 @@ export interface DeepSeekAdapterOptions {
 // freshness ranking. It exposes no dedicated social, media, context, or
 // location controls, so those requests are rejected rather than degraded.
 const capabilities: ProviderCapabilities = {
-	keyword: true,
-	freshness: true,
-	excerpts: true,
 	domainFilter: true,
 	dateFilter: true,
 };

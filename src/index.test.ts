@@ -65,6 +65,13 @@ describe("extension registration", () => {
 		await rm(dir, { recursive: true, force: true });
 	});
 
+	it("only suggests batching when an eligible batch adapter is configured", async () => {
+		await configure("parallel/fast", "native");
+		expect((await register()).tools.get("web_search")!.description).toContain("Use a single query");
+		process.env.PARALLEL_API_KEY = "test";
+		expect((await register()).tools.get("web_search")!.description).toContain("Batch related");
+	});
+
 	it("registers only search and fetch", async () => {
 		const { names, commands } = await register();
 		expect(names).toEqual(["web_search", "web_fetch"]);
@@ -225,7 +232,7 @@ describe("extension registration", () => {
 			domains: { include: ["example.org"] }, maxResults: 2, dateRange: to ? { to } : undefined,
 		}, undefined, undefined, {} as never);
 		const result = await search();
-		expect(result.details).toMatchObject({ attemptedProviders: ["parallel"], requestId: "batch-1",
+		expect(result.details).toMatchObject({ attemptedProviders: ["parallel"], product: "fast", batchSize: 3, latencyMs: expect.any(Number), requestId: "batch-1",
 			query: "rust async | rust futures | rust await", results: [{ searchQuery: "rust async | rust futures | rust await" }] });
 		expect(result.details?.appliedOptions).toContain("batch");
 		expect(calls).toEqual(["https://api.parallel.ai/v1/search"]);
