@@ -22,7 +22,7 @@ function fixture(text: string, mime = "text/markdown") {
 }
 
 it("jumps to duplicate headings, skips fenced examples and searches the same immutable text", async () => {
-	const text = "# Root\n```ts\n## Hidden\n```\n~~~\n# Also hidden\n~~~\n## Examples\nİ🙂\n## Examples\n" + "a".repeat(500) + "Foo<T>() and foo<T>()";
+	const text = "# Root\n```inline```\n```ts\n## Hidden\n```\n~~~\n# Also hidden\n~~~\n## Examples\nİ🙂\n## Examples\n" + "a".repeat(500) + "Foo<T>() and foo<T>()";
 	const { run, reads, snapshots } = fixture(text);
 	const first = (await run({ maxLength: 15 })).details!;
 	const { snapshotId } = first;

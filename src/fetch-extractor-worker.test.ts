@@ -25,6 +25,17 @@ test("keeps sibling examples, fenced indentation, table relationships and relati
 	expect(result.content).toContain("| Flag | Default |\n| --- | --- |\n| `-j` | 4 |");
 });
 
+test("keeps grouped table rows contiguous and respects pre language hints", async () => {
+	const { result } = await extract(`<html><body><main>
+		<table><thead><tr><th>Flag</th><th>Default</th></tr></thead>
+		<tbody><tr><th scope="row">jobs</th><td>4</td></tr></tbody>
+		<tfoot><tr><td>Total</td><td>4</td></tr></tfoot></table>
+		<pre class="language-ts"><code class="highlight">run()</code></pre>
+	</main></body></html>`);
+	expect(result.content).toContain("| Flag | Default |\n| --- | --- |\n| jobs | 4 |\n| Total | 4 |");
+	expect(result.content).toContain("```ts\nrun()\n```");
+});
+
 test("fragment fallback retains siblings in each format without leaking inactive content", async () => {
 	const html = "<p>First</p><script>NOISE</script><style>NOISE</style><template>NOISE</template><p>Last</p>";
 	for (const format of ["markdown", "text", "html"]) {

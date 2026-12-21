@@ -78,7 +78,7 @@ function* headings(text: string) {
 		const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line);
 		if (fence) {
 			if (marker?.[1]?.startsWith(fence) && !line.slice(marker[0].length).trim()) fence = "";
-		} else if (marker) fence = marker[1]!;
+		} else if (marker && (marker[1]!.startsWith("~") || !line.slice(marker[0].length).includes("`"))) fence = marker[1]!;
 		else if (/^ {0,3}#{1,4}[ \t]+\S/.test(line)) yield { offset: start, title: boundUtf8(line.trim().slice(0, 81), 80) };
 		if (newline < 0) break;
 		start = newline + 1;

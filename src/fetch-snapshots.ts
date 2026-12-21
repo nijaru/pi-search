@@ -78,7 +78,7 @@ export function createFetchSnapshots(options: FetchSnapshotOptions = {}): FetchS
 			const size = text.length * 2 + JSON.stringify({ id, url, controls, metadata }).length * 2;
 			if (size > maxBytes) return undefined;
 			// Clone only admitted content. Callers cannot mutate retained metadata.
-			const result = structuredClone(content);
+			const result = { ...structuredClone(metadata), content: text };
 			while (entries.size >= maxCount || bytes + size > maxBytes) remove(entries.keys().next().value!);
 			entries.set(id, { url, controls, result, expiresAt: now() + ttlMs, bytes: size });
 			bytes += size;

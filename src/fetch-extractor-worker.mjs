@@ -103,7 +103,8 @@ const markdown = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fen
 markdown.addRule("pre", {
 	filter: "pre",
 	replacement(_, node) {
-		const language = node.querySelector("code")?.className.match(/\blanguage-([\w+#.-]+)/)?.[1] ?? "";
+		const classes = `${node.querySelector("code")?.className ?? ""} ${node.className}`;
+		const language = classes.match(/\blanguage-([\w+#.-]+)/)?.[1] ?? "";
 		const code = node.textContent.replace(/\n$/, "");
 		let fence = "```";
 		for (const [run] of code.matchAll(/`{3,}/g)) if (run.length >= fence.length) fence = run + "`";
@@ -116,10 +117,15 @@ markdown.addRule("cell", {
 		return " | " + content.trim().replaceAll("|", "\\|").replace(/\n+/g, " ");
 	},
 });
+markdown.addRule("rowGroup", {
+	filter: ["thead", "tbody", "tfoot"],
+	replacement: content => content,
+});
 markdown.addRule("row", {
 	filter: "tr",
 	replacement(content, node) {
-		const header = !node.previousElementSibling && node.querySelector("th");
+		const header = !node.previousElementSibling && (node.parentNode.localName === "thead" ||
+			(node.closest("table")?.querySelector("tr") === node && node.querySelector("th:not([scope=row])")));
 		return content.trim() + " |\n" + (header ? "|" + " --- |".repeat(node.children.length) + "\n" : "");
 	},
 });
