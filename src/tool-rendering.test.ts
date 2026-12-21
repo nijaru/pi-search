@@ -65,6 +65,17 @@ describe("web tool transcript rows", () => {
 		expect(transcript(row)).toContain("Searched · 1 result · exa/lite · 642ms · $0.004");
 	});
 
+	it("treats pagination as success without hiding unrelated warnings", () => {
+		const row = toolRow(createWebFetchTool());
+		const page = { ...fetchDetails, nextOffset: 13, latencyMs: 384 };
+		row.updateResult({ content: [], details: page, isError: false });
+		expect(transcript(row).trim()).toEndWith("200 OK · 384ms");
+		expect(transcript(row)).not.toContain("!");
+		const warnings = [...page.warnings, { code: "raw-fallback", message: "Raw HTML" }];
+		row.updateResult({ content: [], details: { ...page, warnings }, isError: false });
+		expect(transcript(row).trim()).toEndWith("! 200 OK · 384ms · 1 warning");
+	});
+
 	for (const { tool, args, input, progress, details, goodDetails, goodSummary, summary, hidden } of fixtures) {
 		it(`${tool.name} shows only the input and summary in both views`, () => {
 			const row = toolRow(tool);

@@ -103,12 +103,12 @@ export function renderFetchedContent(response: WebFetchDetails, maxBytes = MAX_T
 }
 
 export function renderFetchedResult(response: WebFetchDetails, theme: Parameters<NonNullable<ToolDefinition["renderResult"]>>[2]): string {
-	const truncated = response.truncated ? " · truncated" : "";
-	const status = response.truncated || response.warnings.length > 0 ? "warning" : "success";
+	const cutOff = response.truncated && response.nextOffset === undefined;
+	const warnings = response.warnings.filter(warning => !response.truncated || warning.code !== "truncated");
+	const status = cutOff || warnings.length > 0 ? "warning" : "success";
 	const elapsed = response.latencyMs === undefined ? "" : ` · ${response.latencyMs}ms`;
 	const http = response.status === 200 ? "200 OK" : `HTTP ${response.status}`;
-	const warnings = response.warnings.filter(warning => !response.truncated || warning.code !== "truncated");
-	return toolStatus(theme, status, `${http}${elapsed}${truncated}${warningCount(warnings.length)}`);
+	return toolStatus(theme, status, `${http}${elapsed}${cutOff ? " · truncated" : ""}${warningCount(warnings.length)}`);
 }
 
 function requestFromParams(params: WebFetchParams): FetchRequest {
