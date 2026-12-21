@@ -420,10 +420,10 @@ export function createWebSearchTool(
 		},
 		...webToolRenderers("Search", "Searching…", (args: WebSearchParams | undefined, theme) => {
 			let text = theme.fg("toolTitle", theme.bold("web_search"));
-			if (typeof args?.query === "string") text += theme.fg("accent", ` "${compactText(args.query, 120)}"`);
+			if (typeof args?.query === "string") text += theme.fg("accent", ` ${compactText(args.query, 120)}`);
 			if (Array.isArray(args?.query)) {
 				const terms = args.query.filter(q => typeof q === "string");
-				text += theme.fg("accent", ` ${terms.length} queries: "${compactText(terms.join(" | "), 120)}"`);
+				text += theme.fg("accent", ` ${terms.length} queries: ${compactText(terms.join(" | "), 120)}`);
 			}
 			const mode = args?.mode;
 			if (typeof mode === "string" && mode !== "auto") text += theme.fg("muted", ` · ${compactText(mode, 40)}`);

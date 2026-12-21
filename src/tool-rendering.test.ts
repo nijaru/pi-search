@@ -22,19 +22,19 @@ const searchDetails: SearchResponse = {
 const fetchDetails: FetchedContent = {
 	url: "https://example.test/destination", title: "Fetched title", content: "Fetch excerpt", contentTrust: "untrusted",
 	outputFormat: "text", extraction: "plain-text", fetchedAt: "2026-01-01T00:00:00Z", status: 200,
-	redirectCount: 1, bytesRead: 50, offset: 0, truncated: true, warnings: [],
+	redirectCount: 1, bytesRead: 50, offset: 0, truncated: true, warnings: [{ code: "truncated", message: "Content was truncated" }],
 };
 const fixtures = [
 	{
 		tool: createWebSearchTool(provider), args: { query: `private${control}\nquery`, advanced: { provider: "brave" } },
 		details: searchDetails, progress: "Searching…", summary: "! Searched · 1 result · 1 warning · brave",
 		goodDetails: { ...searchDetails, warnings: [] }, goodSummary: "Searched · 1 result · brave",
-		input: 'web_search "private query"', hidden: ["https://example.test/source", "Search result title", "Search excerpt", "Provider answer", "Search warning detail"],
+		input: "web_search private query", hidden: ["https://example.test/source", "Search result title", "Search excerpt", "Provider answer", "Search warning detail"],
 	},
 	{
 		tool: createWebFetchTool(), args: { url: `https://example.test/${control}selected` },
 		details: fetchDetails, progress: "Fetching…", summary: "! 200 OK · truncated",
-		goodDetails: { ...fetchDetails, truncated: false }, goodSummary: "200 OK",
+		goodDetails: { ...fetchDetails, truncated: false, warnings: [] }, goodSummary: "200 OK",
 		input: "web_fetch https://example.test/selected", hidden: ["https://example.test/destination", "Fetched title", "Fetch excerpt", "Preview (untrusted)"],
 	},
 ];

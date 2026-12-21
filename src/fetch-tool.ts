@@ -107,7 +107,8 @@ export function renderFetchedResult(response: WebFetchDetails, theme: Parameters
 	const status = response.truncated || response.warnings.length > 0 ? "warning" : "success";
 	const elapsed = response.latencyMs === undefined ? "" : ` · ${response.latencyMs}ms`;
 	const http = response.status === 200 ? "200 OK" : `HTTP ${response.status}`;
-	return toolStatus(theme, status, `${http}${elapsed}${truncated}${warningCount(response.warnings.length)}`);
+	const warnings = response.warnings.filter(warning => !response.truncated || warning.code !== "truncated");
+	return toolStatus(theme, status, `${http}${elapsed}${truncated}${warningCount(warnings.length)}`);
 }
 
 function requestFromParams(params: WebFetchParams): FetchRequest {
