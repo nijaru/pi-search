@@ -291,8 +291,8 @@ detection or request rewriting is needed.
 
 ## Fetch coverage
 
-Tool results use compact readable model content and a compact Pi display;
-expanded tool details retain the normalized metadata and source evidence.
+Pi shows the query or URL and a short execution summary in both views.
+Source evidence and normalized metadata stay in the tool result for the agent.
 xAI X search accepts bounded handle, date-range, and opt-in image/video-understanding constraints. Use `web_fetch` to inspect selected result pages; search never automatically fetches pages.
 `web_fetch` owns direct HTTPS/HTTP fetching with SSRF protection, redirect
 validation, response limits, cancellation, Markdown content negotiation, local

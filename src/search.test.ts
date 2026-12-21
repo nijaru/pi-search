@@ -150,10 +150,10 @@ describe("search boundary", () => {
 				sourceId: "source\u001b[31m red",
 				publishedAt: "2026-01-02\u001b[0m",
 			}],
-		}, true, theme);
+		}, theme);
 		expect(expanded).not.toContain("\u001b");
-		expect(expanded).toContain("Source ID: source red");
-		expect(expanded).toContain("Request ID: req");
+		expect(expanded).not.toContain("Source ID: source red");
+		expect(expanded).not.toContain("Request ID: req");
 
 		const tool = createWebSearchTool(makeProvider(async () => {
 			throw new Error("provider\u001b]52;c;SGVsbG8=\u0007 failed");
@@ -386,7 +386,7 @@ describe("search boundary", () => {
 		}
 	});
 
-	it("uses a compact Pi renderer while preserving expandable evidence", async () => {
+	it("uses a compact Pi renderer in both views", async () => {
 		const provider = makeProvider(async (request) => ({
 			...successResponse(request.query),
 			results: Array.from({ length: 5 }, (_, index) => ({
@@ -401,10 +401,10 @@ describe("search boundary", () => {
 		const collapsed = tool.renderResult!(result, { expanded: false, isPartial: false }, theme, { expanded: false, isPartial: false } as never).render(120);
 		const expanded = tool.renderResult!(result, { expanded: true, isPartial: false }, theme, { expanded: true, isPartial: false, args: { query: "q" }, outputPad: 0 } as never).render(120).join("\n");
 		expect(collapsed.map(line => line.trim())).toEqual([expect.stringMatching(/^Searched · 5 results · brave · \d+ms$/)]);
-		expect(expanded).toContain("Source 5");
+		expect(expanded).not.toContain("Source 5");
 	});
 
-	it("shows fetched source context in the expanded Pi renderer", () => {
+	it("summarizes fetched sources without previews", () => {
 		const page: FetchedContent = {
 			url: "https://example.com/source",
 			title: "Fetched source",
@@ -422,15 +422,14 @@ describe("search boundary", () => {
 		};
 		const response = { ...successResponse(), sourceContents: [page] };
 		const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text } as never;
-		const collapsed = renderSearchResult(response, false, theme);
-		const expanded = renderSearchResult(response, true, theme);
-		expect(collapsed).toContain("1 source page fetched");
-		expect(expanded).toContain("Fetched source pages (untrusted):");
-		expect(expanded).toContain("Fetched source · https://example.com/source · 23 chars");
-		expect(expanded).toContain("Readable source preview");
+		const expanded = renderSearchResult(response, theme);
+		expect(expanded).toContain("1 source page fetched");
+		expect(expanded).not.toContain("Fetched source pages (untrusted):");
+		expect(expanded).not.toContain("Fetched source · https://example.com/source · 23 chars");
+		expect(expanded).not.toContain("Readable source preview");
 	});
 
-	it("keeps long source URLs complete for the model and shortens only display", () => {
+	it("keeps long source URLs complete for the model without displaying them", () => {
 		const longUrl = `https://example.com/${"a".repeat(3_000)}`;
 		const rendered = renderSearchResponse({
 			...successResponse(),
@@ -465,8 +464,8 @@ describe("search boundary", () => {
 				provider: "brave",
 				citations: [{ url: longUrl }],
 			},
-		}, true, theme);
-		expect(expanded).toContain("[URL shortened]");
+		}, theme);
+		expect(expanded).not.toContain("[URL shortened]");
 		expect(expanded).not.toContain("[unlisted source omitted]");
 	});
 

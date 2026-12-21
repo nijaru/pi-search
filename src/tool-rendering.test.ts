@@ -27,15 +27,15 @@ const fetchDetails: FetchedContent = {
 const fixtures = [
 	{
 		tool: createWebSearchTool(provider), args: { query: `private${control}\nquery`, advanced: { provider: "brave" } },
-		details: searchDetails, progress: "Searching…", summary: "! Searched · 1 result · 1 warning · brave", error: "× Search failed",
+		details: searchDetails, progress: "Searching…", summary: "! Searched · 1 result · 1 warning · brave",
 		goodDetails: { ...searchDetails, warnings: [] }, goodSummary: "Searched · 1 result · brave",
-		input: 'web_search "private query"', expanded: ["brave", "https://example.test/source", "Search result title", "Search excerpt", "Provider answer", "Search warning detail"],
+		input: 'web_search "private query"', hidden: ["https://example.test/source", "Search result title", "Search excerpt", "Provider answer", "Search warning detail"],
 	},
 	{
 		tool: createWebFetchTool(), args: { url: `https://example.test/${control}selected` },
-		details: fetchDetails, progress: "Fetching…", summary: "! Fetched · 13 chars · truncated", error: "× Fetch failed",
-		goodDetails: { ...fetchDetails, truncated: false }, goodSummary: "Fetched · 13 chars",
-		input: "web_fetch https://example.test/selected", expanded: ["https://example.test/destination", "Fetched title", "Fetch excerpt", "Preview (untrusted)"],
+		details: fetchDetails, progress: "Fetching…", summary: "! 200 OK · truncated",
+		goodDetails: { ...fetchDetails, truncated: false }, goodSummary: "200 OK",
+		input: "web_fetch https://example.test/selected", hidden: ["https://example.test/destination", "Fetched title", "Fetch excerpt", "Preview (untrusted)"],
 	},
 ];
 
@@ -44,16 +44,7 @@ function toolRow(tool: (typeof fixtures)[number]["tool"]): ToolExecutionComponen
 	return new ToolExecutionComponent(tool.name, "call", undefined, { showImages: false, outputPad: 1 }, tool as ToolRenderers, { requestRender() {} } as TUI, process.cwd());
 }
 
-function collapsedLine(row: ToolExecutionComponent, width: number): string {
-	const lines = row.render(width);
-	// Pi owns the separating spacer. The tool must contribute exactly one row.
-	expect(lines).toHaveLength(2);
-	expect(lines[0]).toBe("");
-	expect(visibleWidth(lines[1]!)).toBeLessThanOrEqual(width);
-	return stripTerminalSequences(lines[1]!).trim();
-}
-
-function expandedText(row: ToolExecutionComponent, width = 100): string {
+function transcript(row: ToolExecutionComponent, width = 100): string {
 	const lines = row.render(width);
 	expect(lines.length).toBeGreaterThan(2);
 	for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(width);
@@ -69,63 +60,33 @@ describe("web tool transcript rows", () => {
 		const row = toolRow(createWebSearchTool(provider));
 		const details = { ...searchDetails, provider: "parallel", product: "fast", batchSize: 3, latencyMs: 642, warnings: [] };
 		row.updateResult({ content: [], isError: false, details });
-		expect(collapsedLine(row, 80)).toBe("Searched · 1 result · parallel/fast · 3 queries · 642ms");
+		expect(transcript(row)).toContain("Searched · 1 result · parallel/fast · 3 queries · 642ms");
 		row.updateResult({ content: [], isError: false, details: { ...details, provider: "exa", product: "lite", batchSize: undefined, usage: { costUsd: 0.004 } } });
-		expect(collapsedLine(row, 80)).toBe("Searched · 1 result · exa/lite · 642ms · $0.004");
+		expect(transcript(row)).toContain("Searched · 1 result · exa/lite · 642ms · $0.004");
 	});
 
-	for (const fixture of fixtures) {
-		const { tool, args, details, goodDetails, goodSummary, progress, summary, error, input, expanded } = fixture;
-		it(`${tool.name} stays on one row while pending, streaming, and settled`, () => {
+	for (const { tool, args, input, progress, details, goodDetails, goodSummary, summary, hidden } of fixtures) {
+		it(`${tool.name} shows only the input and summary in both views`, () => {
 			const row = toolRow(tool);
-			expect(collapsedLine(row, 24)).toBe(progress);
-			// Expansion can occur before arguments finish streaming.
-			row.setExpanded(true);
-			expect(stripTerminalSequences(row.render(100).join("\n"))).toContain(tool.name);
-			row.setExpanded(false);
 			row.updateArgs(args);
 			row.setArgsComplete();
 			row.markExecutionStarted();
-			const content = [{ type: "text", text: "Raw tool output\nhttps://example.test/raw" }];
+			const content = [{ type: "text", text: "Raw tool output" }];
 			row.updateResult({ content, isError: false }, true);
-			for (const width of [1, 12, 24, 80]) collapsedLine(row, width);
-			expect(collapsedLine(row, 24)).toBe(progress);
-
+			expect(transcript(row)).toContain(progress);
 			row.updateResult({ content, details: goodDetails, isError: false });
-			expect(collapsedLine(row, 80)).toBe(goodSummary);
+			expect(transcript(row)).toContain(goodSummary);
 			row.updateResult({ content, details, isError: false });
-			expect(collapsedLine(row, 80)).toBe(summary);
-			for (const width of [12, 24]) expect(collapsedLine(row, width)).toStartWith("! ");
-			collapsedLine(row, 1);
-
-			row.setExpanded(true);
-			const text = expandedText(row);
-			expect(text).toContain(input);
-			for (const detail of expanded) expect(text).toContain(detail);
-			expandedText(row, 24);
-			row.setExpanded(false);
-			expect(collapsedLine(row, 80)).toBe(summary);
-		});
-
-		it(`${tool.name} hides error details until expanded`, () => {
-			const row = toolRow(tool);
-			row.updateArgs(args);
-			row.updateResult({ content: [{ type: "text", text: `Failure ${control}detail\nhttps://example.test/private-error` }], isError: true });
-			expect(collapsedLine(row, 24)).toBe(error);
-			expect(collapsedLine(row, 12)).toStartWith("× ");
-			row.setExpanded(true);
-			const text = expandedText(row);
-			expect(text).toContain(input);
-			expect(text).toContain("Failure detail");
-			expect(text).toContain("https://example.test/private-error");
+			for (const expanded of [false, true]) {
+				row.setExpanded(expanded);
+				const text = transcript(row);
+				expect(text).toContain(input);
+				expect(text).toContain(summary);
+				for (const detail of [...hidden, "Raw tool output"]) expect(text).not.toContain(detail);
+				transcript(row, 24);
+			}
+			row.updateResult({ content: [{ type: "text", text: `Failure ${control}detail` }], isError: true });
+			expect(transcript(row)).toContain("Failure detail");
 		});
 	}
-
-	it("shows a fetch warning without exposing the extraction method or warning text", () => {
-		const row = toolRow(fixtures[1]!.tool);
-		const details: FetchedContent = { ...fetchDetails, truncated: false, warnings: [{ code: "raw-fallback", message: "Fell back to raw HTML" }] };
-		row.updateResult({ content: [], details, isError: false });
-		expect(collapsedLine(row, 80)).toBe("! Fetched · 13 chars · 1 warning");
-	});
-
 });

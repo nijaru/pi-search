@@ -1,8 +1,6 @@
-import type { AgentToolResult, Theme, ToolDefinition, ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
-import { Container, Text, TruncatedText } from "@earendil-works/pi-tui";
-import { sanitizeBlock } from "./render-text";
-
-type RenderContext<Args> = Pick<Parameters<NonNullable<ToolDefinition["renderCall"]>>[2], "expanded" | "isPartial" | "isError" | "outputPad"> & { args: Args };
+import type { AgentToolResult, Theme, ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
+import { Text } from "@earendil-works/pi-tui";
+import { compactText } from "./render-text";
 
 /** Keep the status mark ahead of counts so truncation doesn't hide it. */
 export function toolStatus(theme: Theme, status: "success" | "warning" | "error", text: string): string {
@@ -18,37 +16,22 @@ export function webToolRenderers<Args, Details>(
 	action: string,
 	progress: string,
 	renderInput: (args: Args | undefined, theme: Theme) => string,
-	renderDetails: (details: Details, expanded: boolean, theme: Theme) => string,
+	renderDetails: (details: Details, theme: Theme) => string,
 ) {
 	return {
-		// The default Box adds vertical padding. Self rendering leaves only Pi's
-		// separator and the content row when collapsed.
-		renderShell: "self" as const,
-		renderCall(args: Args, theme: Theme, context: RenderContext<Args>) {
-			// Pi calls this slot even before there is a partial result.
-			if (!context.isPartial) return new Container();
-			return context.expanded
-				? new Text(renderInput(args, theme), context.outputPad, 0)
-				: new TruncatedText(theme.fg("muted", progress));
+		renderCall(args: Args, theme: Theme) {
+			return new Text(renderInput(args, theme), 0, 0);
 		},
-		renderResult(result: AgentToolResult<Details | undefined>, _options: ToolRenderResultOptions, theme: Theme, context: RenderContext<Args>) {
-			const { expanded, isPartial, isError } = context;
-			if (isPartial) {
-				return expanded ? new Text(theme.fg("warning", progress), context.outputPad, 0) : new Container();
+		renderResult(result: AgentToolResult<Details | undefined>, { isPartial }: ToolRenderResultOptions, theme: Theme, context: { isError: boolean }) {
+			if (isPartial) return new Text(theme.fg("muted", progress), 0, 0);
+			if (context.isError) {
+				const message = result.content.find(item => item.type === "text")?.text;
+				return new Text(toolStatus(theme, "error", message ? compactText(message, 240) : `${action} failed`), 0, 0);
 			}
-			if (!expanded) {
-				const summary = isError ? toolStatus(theme, "error", `${action} failed`)
-					: result.details === undefined ? toolStatus(theme, "warning", `${action} · no output`)
-					: renderDetails(result.details, false, theme);
-				return new TruncatedText(summary);
-			}
-			const content = result.content.find((item) => item.type === "text");
-			const details = result.details === undefined
-				? theme.fg(isError ? "error" : "dim", content === undefined ? `No ${action.toLowerCase()} output` : sanitizeBlock(content.text, 4_000))
-				: renderDetails(result.details, true, theme);
-			// Include the expanded input in this slot so it is also available in
-			// HTML export, which calls the header renderer only in collapsed mode.
-			return new Text(`${renderInput(context.args, theme)}\n${details}`, context.outputPad, 0);
+			const summary = result.details === undefined
+				? toolStatus(theme, "warning", `${action} · no output`)
+				: renderDetails(result.details, theme);
+			return new Text(summary, 0, 0);
 		},
 	};
 }
