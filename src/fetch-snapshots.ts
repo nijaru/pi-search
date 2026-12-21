@@ -91,7 +91,9 @@ export function createFetchSnapshots(options: FetchSnapshotOptions = {}): FetchS
 			if (entry.url !== snapshotUrl(request)) throw new SafeFetchError({ kind: "snapshotMismatch", message: "Fetch snapshot URL does not match the original requested URL (not the redirected URL)" });
 			const controls = extractionControls(request);
 			if (CONTROL_KEYS.some(key => request[key] !== undefined && controls[key] !== entry.controls[key])) throw new SafeFetchError({ kind: "snapshotMismatch", message: "Explicit extraction controls do not match the snapshot; omit them to page the retained extraction or fetch without snapshotId" });
-			return structuredClone(entry.result);
+			// Share immutable text across views; isolate mutable metadata from callers.
+			const { content, ...metadata } = entry.result;
+			return { ...structuredClone(metadata), content };
 		},
 		has(id) { prune(); return entries.has(id); },
 		discard: remove,
