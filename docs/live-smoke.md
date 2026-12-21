@@ -3,7 +3,7 @@
 `bun run check` is always offline. Live smoke tests are a separate, explicit
 operation and make one request to exactly one selected provider. The runner's
 backend IDs and `PI_SEARCH_LIVE_*` variables do not configure `web_search`.
-Use product IDs in [search.providers](../README.md#configuration).
+Use product IDs in [search.providers](search.md#configuration).
 
 ## Safety gates
 
@@ -55,7 +55,7 @@ Cloudflare requires an explicit upstream (`exa`, `linkup`, or `ceramic`).
 Optional settings are `PI_SEARCH_LIVE_CLOUDFLARE_GATEWAY_ID` and
 `PI_SEARCH_LIVE_CLOUDFLARE_BYOK_ALIAS`. Without an alias, gateway credits may
 be charged. Resolve Ceramic's transcript-retention restrictions before selecting
-it; see the [README](../README.md#cloudflare-web-search).
+it; see the [Cloudflare setup](search.md#cloudflare-web-search).
 
 Use a dedicated smoke key or token. The metered acknowledgement flag is required for every provider except always-keyless Firecrawl, because those calls may consume quota or incur charges. `PI_SEARCH_LIVE=1` is required for every live call.
 

@@ -37,7 +37,7 @@ works.
 
 ## Outside current ownership
 
-- General authenticated browsing, crawling and provider fan-out. Selected X posts/Articles and opt-in Firecrawl HTML extraction are the bounded exceptions documented in README.
+- General authenticated browsing, crawling and provider fan-out. Selected X posts/Articles and opt-in Firecrawl HTML extraction are the bounded exceptions documented in the [fetch guide](fetch.md).
 - Video downloads/frames, visual analysis, and OCR: use explicit Bash,
   `yt-dlp`, `ffmpeg`, or a dedicated vision workflow.
 - Local filesystem/repository work and implicit GitHub cloning: use `read`,

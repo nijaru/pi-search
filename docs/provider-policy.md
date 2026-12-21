@@ -4,7 +4,7 @@
 
 The user's `search.providers` list is both the order of preference and the
 limit on which services may receive a query. See [configuration and route
-IDs](../README.md#configuration). The default `["native"]` authorizes only
+IDs](search.md#configuration). The default `["native"]` authorizes only
 the active provider/API. It does not imply free usage. Neither credentials,
 quota information nor benchmark results add or reorder entries.
 
@@ -65,7 +65,7 @@ automatically use native grounding or supply the standalone search credential.
 
 The adapter uses the direct-provider credential path (`DEEPSEEK_API_KEY`),
 from the environment or the user credential-command file described in
-[Configuration](../README.md#configuration). A DeepSeek login stored only in
+[Configuration](search.md#configuration). A DeepSeek login stored only in
 Pi's model registry does not register it.
 
 ## Search constraints

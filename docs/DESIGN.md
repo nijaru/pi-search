@@ -22,7 +22,7 @@ The search tool explicitly requests evidence only. Provider-generated answers
 are not exposed in new tool results; legacy transcripts can still be rendered. It does not promise to
 avoid backend-internal synthesis or token charges when a provider requires it.
 
-Usage, arguments, and migration examples live in [README](../README.md).
+See [search configuration and migration](search.md) and [fetch options](fetch.md).
 Routing admission and provider capability decisions live in
 [provider-policy](provider-policy.md).
 
@@ -95,6 +95,10 @@ is omitted with a warning while eligible source URLs are retained. Deduplication
 and truncation must preserve the text/kind pairing. Whole-answer text has a
 separate `SearchAnswer` contract with citations aligned to retained sources.
 
+Pi owns the tool layout. The call renderer shows the query or URL; the result
+renderer shows the same execution summary in both views. It never renders
+source lists or page previews. Missing cost or latency is not estimated.
+
 Model-visible results are readable, sanitized, and byte-bounded. Structured
 details retain normalized evidence; display shortening does not alter model
 URLs. Fetched content is separate from provider text and identifies its actual
@@ -127,7 +131,7 @@ are the zero-configuration default; an existing browser login is reused only
 after explicit connection consent, in an owned temporary tab. Authenticated
 failures never fall back to public extraction. Persistent direct-only policy
 wins over tool arguments. Browser controls are target-local, not the direct
-transport's DNS-pinned network sandbox. Full limits are in README.
+transport's DNS-pinned network sandbox. See [X access limits](fetch.md#x-posts-threads-and-articles).
 
 The fetcher extracts once, retains only the existing reachable extraction
 range, and slices output afterward. The extension instance owns a memory-only snapshot store for fetch alone.
