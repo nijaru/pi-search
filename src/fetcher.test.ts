@@ -102,54 +102,40 @@ describe("direct content fetch", () => {
 		expect(json.outputFormat).toBe("text");
 	});
 
-	it("falls back to bounded raw HTML when Readability cannot extract", async () => {
-		const html = "<html><head><title>Shell</title></head><body><script>document.write('dynamic')</script></body></html>";
-		const result = await fetchContent(
-			baseRequest,
-			undefined,
-			{ lookup: publicLookup, transport: transportFor(html) },
-		);
-		expect(result).toMatchObject({ outputFormat: "html", extraction: "raw", fellBackToRaw: true });
-		expect(result.warnings[0]?.code).toBe("raw-fallback");
-		expect(result.content).toBe(html);
-
-		await expect(
-			fetchContent(
-				{ ...baseRequest, allowRawHtmlFallback: false },
-				undefined,
-				{ lookup: publicLookup, transport: transportFor(html) },
-			),
-		).rejects.toMatchObject({ kind: "extraction" });
+	it("uses the final URL for main-region links without marking a clean extraction partial", async () => {
+		const result = await fetchContent(baseRequest, undefined, {
+			lookup: publicLookup,
+			transport: async (target, init) => target.url.pathname === "/guide/start"
+				? transportFor('<html><body><main><a href="api">API</a></main></body></html>')(target, init)
+				: { status: 302, statusText: "Found", headers: new Headers({ location: "/guide/start" }), body: null },
+		});
+		expect(result.extraction).toBe("html-main");
+		expect(result.content).toBe(`[API](${new URL("/guide/api", baseRequest.url).href})`);
+		expect(result.warnings).toEqual([]);
 	});
 
-	it("labels successful HTTP access-wall content even without alternate extraction", async () => {
+	it("warns when direct HTML looks like a JavaScript shell", async () => {
+		const result = await fetchContent(baseRequest, undefined, { lookup: publicLookup,
+			transport: transportFor("<html><body><p>Please enable JavaScript to continue.</p></body></html>") });
+		expect(result.warnings).toContainEqual({ code: "partial", message: expect.stringContaining("JavaScript") });
+	});
+
+	it("labels successful HTTP access-wall content", async () => {
 		const result = await fetchContent(baseRequest, undefined, { lookup: publicLookup,
 			transport: transportFor("<html><head><title>Access denied</title></head><body><p>Verify that you are human.</p></body></html>") });
 		expect(result.warnings).toContainEqual({ code: "partial", message: "Direct HTML appears to be an access wall rather than source evidence." });
 	});
 
-	it("only uses opt-in cloud extraction for eligible public HTML and preserves provenance", async () => {
-		const originalFetch = globalThis.fetch;
-		let calls = 0;
-		const shell = "<html><head><title>Shell</title></head><body><script>document.write('dynamic')</script></body></html>";
-		globalThis.fetch = (async (url, init) => {
-			calls++;
-			expect(String(url)).toBe("https://api.firecrawl.dev/v2/scrape");
-			expect(init?.redirect).toBe("error");
-			expect(new Headers(init?.headers).has("authorization")).toBe(false);
-			return new Response(JSON.stringify({ success: true, data: { markdown: "# Rendered evidence", metadata: { url: baseRequest.url, statusCode: 200, title: "Rendered" } } }));
-		}) as typeof fetch;
-		try {
-			const options = { lookup: publicLookup, transport: transportFor(shell) };
-			await fetchContent(baseRequest, undefined, options);
-			await fetchContent({ url: baseRequest.url + "?token=secret" }, undefined, { ...options, allowRemoteExtraction: true });
-			await fetchContent(baseRequest, undefined, { ...options, allowRemoteExtraction: true, transport: transportFor("<html><head><title>Access denied</title></head><body><script></script></body></html>") });
-			await expect(fetchContent(baseRequest, undefined, { ...options, allowRemoteExtraction: true, transport: transportFor(shell, "text/html", { status: 403 }) })).rejects.toMatchObject({ kind: "http" });
-			expect(calls).toBe(0);
-			const result = await fetchContent(baseRequest, undefined, { ...options, allowRemoteExtraction: true });
-			expect(calls).toBe(1);
-			expect(result).toMatchObject({ extraction: "firecrawl-cloud", content: "# Rendered evidence", url: baseRequest.url, title: "Rendered", contentTrust: "untrusted" });
-		} finally { globalThis.fetch = originalFetch; }
+	it("prefers HTML over Markdown for explicit raw HTML requests", async () => {
+		const html = "<html><body><p>Evidence</p></body></html>";
+		const result = await fetchContent({ ...baseRequest, format: "html", readable: false }, undefined, {
+			lookup: publicLookup,
+			transport: async (target, init) => {
+				expect(init.headers?.accept).toStartWith("text/html");
+				return transportFor(html)(target, init);
+			},
+		});
+		expect(result).toMatchObject({ extraction: "raw", outputFormat: "html", content: html });
 	});
 
 	it("rejects a mislabeled PDF after reading its invalid signature and closes the body", async () => {

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { loadConfig } from "./config";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -70,6 +71,17 @@ describe("extension registration", () => {
 		expect((await register()).tools.get("web_search")!.description).toContain("Use a single query");
 		process.env.PARALLEL_API_KEY = "test";
 		expect((await register()).tools.get("web_search")!.description).toContain("Batch related");
+	});
+
+	it("rejects retired HTML extraction controls even when disabled", async () => {
+		for (const name of ["PI_SEARCH_FIRECRAWL_LOCAL", "PI_SEARCH_ALLOW_REMOTE_EXTRACTION"]) {
+			await expect(loadConfig(dir, { [name]: "0" })).rejects.toThrow(`Remove ${name}`);
+		}
+		await mkdir(join(dir, "pi-search"));
+		for (const fetch of [{}, { firecrawlLocal: false }, { allowRemoteExtraction: true }]) {
+			await writeFile(join(dir, "pi-search", "config.json"), JSON.stringify({ fetch }));
+			await expect(loadConfig(dir, {})).rejects.toThrow("Remove fetch from pi-search/config.json");
+		}
 	});
 
 	it("registers only search and fetch", async () => {

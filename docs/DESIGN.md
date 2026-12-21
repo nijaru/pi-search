@@ -32,13 +32,14 @@ Routing admission and provider capability decisions live in
 | --- | --- |
 | `src/index.ts` | Pi registration and resource shutdown |
 | `src/provider-registry.ts` | Configured adapter registry, lazy credentials and quotas |
-| `src/config.ts`, `src/settings.ts` | JSON search routes and independent fetch settings |
+| `src/config.ts`, `src/settings.ts` | JSON search routes and migration checks |
 | `src/router.ts` | Ordered compatibility checks and execution-context binding |
 | `src/search.ts` | Request validation and one sequential plan executor with shared deadline/cancellation and safe fallback |
 | Provider adapters | Protocol mapping, auth resolution, transport, provider-specific source/usage interpretation |
 | `src/contracts.ts`, `src/search-excerpt.ts`, `src/search-cleanup.ts` | Typed evidence, paired excerpt provenance, normalization/deduplication/citation alignment |
 | `src/search-tool.ts`, `src/fetch-tool.ts` | Tool schemas, bounded model text, compact display, reported tool usage |
-| `src/fetcher.ts` and extractor modules | Direct retrieval, extraction, extraction bounds, output paging |
+| `src/fetcher.ts` and extractor modules | Direct retrieval and bounded extraction |
+| `src/fetch-view.ts` | Paging, literal passage search and Markdown outlines over one extraction |
 | `src/fetch-snapshots.ts` | Immutable bounded session-instance extraction retention |
 
 One configured adapter registry supplies dispatch. The agent sees a static,
@@ -106,17 +107,14 @@ extraction path, final/original URL, timestamp, bounds, and snapshot when kept.
 
 Provider assembly and credential lifecycle are owned by `src/provider-registry.ts`; Pi tool registration and session shutdown stay in `src/index.ts`.
 
-## Alternate HTML extraction
+## Local HTML extraction
 
-Direct fetch remains the trust boundary and default. Detected access walls and incomplete readable HTML are labeled even without alternate extraction. A successful bounded public
-HTML response can use one explicitly configured Firecrawl fallback for empty,
-raw-fallback, or JavaScript-shell extraction. X, YouTube, documents, explicit
-non-Markdown formats and known access walls are excluded. Firecrawl Local is an
-owned, public-only process with cloud forwarding disabled, disposable per-call state, and bounded output/termination; its browser and
-network enforcement are upstream responsibilities. Hosted extraction is separate
-opt-in and limited to ordinary queryless HTTPS URLs. Neither mode is a way to
-retry SSRF, HTTP or redirect failures. Returned content is still untrusted and
-uses the same snapshot and paging implementation.
+Use the representation served by the selected site. Ordinary HTML extraction
+runs in a cancellable worker without network access. Prefer a semantic main
+region, then Readability, then a cleaned body. Never substitute raw HTML for
+failed readable extraction. Label incomplete evidence and access walls; do not
+retry through a browser or scraping service. Compare extractors with
+`bun scripts/html-bench.mjs` (synthetic coding pages, offline, not packaged).
 
 ## Fetch resource lifecycle
 
@@ -137,8 +135,9 @@ The fetcher extracts once, retains only the existing reachable extraction
 range, and slices output afterward. The extension instance owns a memory-only snapshot store for fetch alone.
 IDs bind immutable content to the canonical original requested URL and
 normalized extraction controls. Omitted paging controls inherit the retained
-values; explicit controls must match. Paging changes only offset and page
-length and performs no network/browser/DNS work. Invalid, mismatched, expired, or evicted IDs fail
+values; explicit controls must match. Views change only find, offset and page length and perform no network/browser/DNS work.
+Offsets index the immutable UTF-16 source string. Find continuations point to
+the first omitted match, never a position in annotated output. Invalid, mismatched, expired, or evicted IDs fail
 explicitly rather than silently refetching. Live offsets without an ID remain
 available and are labeled as such.
 

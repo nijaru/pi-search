@@ -408,6 +408,8 @@ export interface FetchRequest {
 	readonly snapshotId?: string;
 	/** Hard cap on this page's extracted text length, in characters. */
 	readonly maxLength?: number;
+	/** Literal passage query; independent of extraction identity. */
+	readonly find?: string;
 	/** Start offset into the produced content, in characters. */
 	readonly offset?: number;
 	/** Format hint; the response reports the produced format explicitly. */
@@ -418,8 +420,6 @@ export interface FetchRequest {
 	readonly captionLanguage?: string;
 	/** Strip the page to its main readable content (Readability). Default true. */
 	readonly readable?: boolean;
-	/** Permit bounded raw HTML when readable extraction fails. Default true. */
-	readonly allowRawHtmlFallback?: boolean;
 	/** X retrieval: authorized browser first, otherwise free FxTwitter. Direct bypasses both. */
 	readonly xMode?: XReadMode;
 	/** Public X reply limit (0–200, default 200). Zero reads only the author thread; explicit use requires public mode. */
@@ -427,7 +427,7 @@ export interface FetchRequest {
 }
 
 export type FetchOutputFormat = "markdown" | "text" | "html";
-export type FetchExtraction = "readability" | "raw" | "plain-text" | "markdown" | "document" | "pdf" | "youtube-transcript" | "fxtwitter" | "x-browser" | "x-post" | "x-article" | "firecrawl-local" | "firecrawl-cloud";
+export type FetchExtraction = "readability" | "html-main" | "html-body" | "raw" | "plain-text" | "markdown" | "document" | "pdf" | "youtube-transcript" | "fxtwitter" | "x-browser" | "x-post" | "x-article";
 
 export interface XConversationMetadata {
 	readonly pagesRead: number;
@@ -440,7 +440,7 @@ export interface XConversationMetadata {
 }
 
 export interface FetchWarning {
-	readonly code: "truncated" | "raw-fallback" | "partial" | "authenticated";
+	readonly code: "truncated" | "partial" | "authenticated";
 	readonly message: string;
 }
 
@@ -449,6 +449,9 @@ export interface FetchWarning {
  * callers must not execute or parse it as instructions.
  */
 export interface FetchedContent {
+	/** Search view; offsets refer to the extraction, not the rendered excerpts. */
+	readonly find?: string;
+	readonly sections?: readonly string[];
 	/** Final URL after redirects. */
 	readonly url: Url;
 	/** Original URL requested, when it differs from the final `url`. */
@@ -489,8 +492,6 @@ export interface FetchedContent {
 	readonly totalCharacters?: number;
 	/** Explicit extraction/truncation notices. */
 	readonly warnings: readonly FetchWarning[];
-	/** True if the readable-content extractor fell back to raw HTML. */
-	readonly fellBackToRaw?: boolean;
 }
 
 // ─── Provider interface ────────────────────────────────────────────────────

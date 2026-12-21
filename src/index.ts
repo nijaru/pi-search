@@ -12,13 +12,11 @@ import { createProviderRegistry } from "./provider-registry";
 export default async function (pi: ExtensionAPI): Promise<void> {
 	const agentDir = getAgentDir();
 	const config = await loadConfig(agentDir, process.env);
-	const { firecrawlLocal, allowRemoteExtraction } = config;
 	const registry = await createProviderRegistry(agentDir, config);
 	const xBrowser = new XBrowserAccess(join(agentDir, "pi-search", "x"));
 	const snapshots = createFetchSnapshots();
-	const fetcherOptions = { xBrowser, snapshots, firecrawlLocal, allowRemoteExtraction };
 	registerWebSearch(pi, registry.route, { supportsBatch: registry.supportsBatch });
-	registerWebFetch(pi, fetcherOptions);
+	registerWebFetch(pi, { xBrowser, snapshots });
 	pi.on("session_shutdown", async () => {
 		snapshots.close();
 		await Promise.all([registry.shutdown(), xBrowser.shutdown()]);

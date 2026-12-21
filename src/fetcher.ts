@@ -1,5 +1,4 @@
 import { Worker } from "node:worker_threads";
-import { extractWithFirecrawl, isAccessWall, needsHtmlExtraction, type FirecrawlExtractionOptions } from "./firecrawl-extraction";
 import type { FetchRequest, FetchedContent, FetchOutputFormat, FetchExtraction, FetchWarning, XReadMode } from "./contracts";
 import { MAX_X_REPLIES, parseXUrl, readFxTwitter, type XUrl } from "./x-public";
 import type { XBrowserReader, XBrowserSelection } from "./x-browser";
@@ -20,18 +19,17 @@ import {
 	type DocumentConverter,
 } from "./anydoc";
 
+import { DEFAULT_MAX_LENGTH, MAX_FETCH_LENGTH, MAX_FETCH_OFFSET, pageContent, safeSliceEnd, validateFind } from "./fetch-view";
+export { MAX_FETCH_LENGTH, MAX_FETCH_OFFSET } from "./fetch-view";
+
 export const DEFAULT_FETCH_TIMEOUT_MS = 30_000;
-export const DEFAULT_MAX_LENGTH = 8_000;
-/** Character request bound aligned with the hard output byte bound below. */
-export const MAX_FETCH_LENGTH = 32_000;
-export const MAX_FETCH_OFFSET = MAX_FETCH_LENGTH * 100;
 export const DEFAULT_MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
 export const MAX_FETCH_RESPONSE_BYTES = 20 * 1024 * 1024;
 const MAX_TITLE_LENGTH = 500;
-const MAX_OUTPUT_BYTES = 32_000;
 const FOCAL_X_WARNING: FetchWarning = { code: "partial", message: "Only the selected post is included; DOM adjacency cannot verify a thread. Other users' replies are not included" };
 
-type NormalizedFetchRequest = Required<Pick<FetchRequest, "url" | "maxLength" | "offset" | "format" | "readable" | "allowRawHtmlFallback" | "captionLanguage">> & {
+type NormalizedFetchRequest = Required<Pick<FetchRequest, "url" | "maxLength" | "offset" | "format" | "readable" | "captionLanguage">> & {
+	readonly find?: string;
 	readonly maxPages: number | undefined;
 	readonly xMode: XReadMode | undefined;
 	readonly xReplies: number | undefined;
@@ -43,10 +41,9 @@ interface ExtractedContent {
 	readonly extraction: FetchExtraction;
 	readonly documentFormat?: string;
 	readonly title?: string;
-	readonly fellBackToRaw?: boolean;
 }
 
-export interface FetcherOptions extends FirecrawlExtractionOptions {
+export interface FetcherOptions {
 	/** Extension-instance owned; omitted means live-only fetching. */
 	readonly snapshots?: FetchSnapshots;
 	readonly timeoutMs?: number;
@@ -93,6 +90,25 @@ export async function fetchContent(
 	return { ...page, ...(snapshotId === undefined ? {} : { snapshotId }) };
 }
 
+function isAccessWall(text: string): boolean {
+	return /^(?:#{1,6}\s*)?(?:access denied|forbidden|just a moment|verify (?:that )?you are human|sign in to continue|log in to continue|subscribe to continue|captcha|attention required)\b/i.test(text.trim().slice(0, 300));
+}
+
+function htmlWarnings(source: string, extracted: ExtractedContent): FetchWarning[] {
+	const title = extracted.title ?? source.match(/<title[^>]*>([^<]*)<\/title\s*>/i)?.[1] ?? "";
+	const content = extracted.content.trim();
+	if (isAccessWall(title) || isAccessWall(content)) {
+		return [{ code: "partial", message: "Direct HTML appears to be an access wall rather than source evidence." }];
+	}
+	if (!content || (content.length < 600 && /(?:enable javascript|javascript (?:is required|must be enabled)|requires javascript)/i.test(content))) {
+		return [{ code: "partial", message: "Direct HTML appears incomplete and may require JavaScript." }];
+	}
+	if (extracted.extraction === "html-body") {
+		return [{ code: "partial", message: "Article extraction failed; returning cleaned page content instead." }];
+	}
+	return [];
+}
+
 async function fetchLiveContent(
 	normalized: NormalizedFetchRequest,
 	signal: AbortSignal | undefined,
@@ -134,7 +150,11 @@ async function fetchLiveContent(
 			signal: controller.signal,
 			lookup: options.lookup,
 			transport: options.transport,
-			headers: { "accept-encoding": "identity" },
+			headers: {
+				"accept-encoding": "identity",
+				...(normalized.format === "html" && !normalized.readable
+					? { accept: "text/html, application/xhtml+xml;q=0.9, */*;q=0.1" } : {}),
+			},
 		});
 		const { response, url, redirectCount } = fetched;
 		if (response.status < 200 || response.status >= 300) {
@@ -172,69 +192,24 @@ async function fetchLiveContent(
 			});
 		}
 		const documentCandidate = !pdfExpected && (isAnyDocCandidate(bytes, mimeType, normalized.url) || isAnyDocCandidate(bytes, mimeType, finalUrl));
-		// Assess ordinary readable HTML even with alternate extraction disabled.
-		// Never bypass transport, size, access, or specialized-reader failures.
-		const ordinaryHtml = !pdfExpected && !documentCandidate && !xTarget && !parseXUrl(finalUrl) && !parseYouTubeUrl(finalUrl) &&
-			normalized.readable && normalized.format === "markdown" &&
-			(mimeType === "text/html" || mimeType === "application/xhtml+xml");
-		if (ordinaryHtml) {
-			const canFallback = options.firecrawlLocal === true || options.allowRemoteExtraction === true;
-			const source = decodeText(bytes, contentType, mimeType);
-			let direct: ExtractedContent | undefined;
-			let directError: SafeFetchError | undefined;
-			try { direct = await extractWithDeadline(source, mimeType, normalized, controller.signal); }
-			catch (error) {
-				if (!canFallback || !(error instanceof SafeFetchError) || error.kind !== "extraction") throw error;
-				directError = error;
-			}
-			const title = direct?.title ?? source.match(/<title[^>]*>([^<]*)<\/title\s*>/i)?.[1] ?? "";
-			const accessWall = isAccessWall(title) || isAccessWall(direct?.content ?? "");
-			const incomplete = !direct || needsHtmlExtraction(direct.content, direct.fellBackToRaw === true);
-			const directMetadata = { url: finalUrl, contentType, status: response.status, redirectCount, bytesRead: bytes.byteLength };
-			if (direct && (!incomplete || !canFallback || accessWall)) {
-				const notices: FetchWarning[] = accessWall
-					? [{ code: "partial", message: "Direct HTML appears to be an access wall rather than source evidence." }]
-					: incomplete && !direct.fellBackToRaw
-						? [{ code: "partial", message: "Direct extraction appears incomplete; optional alternate extraction is disabled." }] : [];
-				return completed(finishContent(direct, normalized, directMetadata, options.now, notices));
-			}
-			const remainingBytes = responseByteLimit - bytes.byteLength;
-			const remainingMs = deadline - performance.now();
-			const remoteTarget = new URL(finalUrl);
-			const originalTarget = new URL(normalized.url);
-			const permitted = options.firecrawlLocal === true ||
-				([originalTarget, remoteTarget].every(target => target.protocol === "https:" && !target.search && !target.hash && !target.port));
-			if (canFallback && !accessWall && permitted && remainingBytes > 0 && remainingMs > 0 && incomplete) {
-				try {
-					const alternative = await extractWithFirecrawl(finalUrl, options, remainingBytes, remainingMs, controller.signal);
-					return completed(finishContent({ content: alternative.content, outputFormat: "markdown", extraction: alternative.extraction, title: alternative.title }, normalized, {
-						url: alternative.url, status: alternative.status, redirectCount, bytesRead: bytes.byteLength + alternative.bytesRead,
-					}, options.now, [{ code: "partial", message: "Direct extraction was incomplete. Alternate extraction reports its own final URL; byte and redirect counts exclude its internal page loads." }, ...(alternative.partial ? [{ code: "partial" as const, message: "Firecrawl reported a partial extraction warning; content may be incomplete." }] : [])]));
-				} catch (error) {
-					const interrupted = interruption(error);
-					if (interrupted) throw interrupted;
-					if (error instanceof SafeFetchError && error.kind === "ssrf") throw error;
-					if (!direct) throw directError ?? error;
-					return completed(finishContent(direct, normalized, directMetadata, options.now,
-						[{ code: "partial", message: "Optional Firecrawl extraction failed; returning the original direct extraction." }]));
-				}
-			}
-			if (!direct) throw directError ?? new SafeFetchError({ kind: "extraction", message: "Readable extraction failed" });
-			return completed(finishContent(direct, normalized, directMetadata, options.now,
-				incomplete
-					? [{ code: "partial", message: "Direct extraction may be incomplete; alternate extraction was not eligible." }] : []));
-		}
+		let extracted: ExtractedContent;
+		let warnings: FetchWarning[] = [];
 		// AnyDoc has no page-range option; preserve explicit maxPages through the bounded PDF path.
-		const extracted = pdfExpected
-			? normalized.maxPages === undefined
-				? await extractAnyDocContent(bytes, mimeType, finalUrl, controller.signal, options.documentConverter)
-				: await extractPdfContent(bytes, normalized, controller.signal, options.pdfCommand, options.pdfMaxOutputBytes)
-			: documentCandidate
-				? await extractAnyDocContent(bytes, mimeType, finalUrl, controller.signal, options.documentConverter)
-				: await extractWithDeadline(decodeText(bytes, contentType, mimeType), mimeType, normalized, controller.signal);
+		if (pdfExpected && normalized.maxPages !== undefined) {
+			extracted = await extractPdfContent(bytes, normalized, controller.signal, options.pdfCommand, options.pdfMaxOutputBytes);
+		} else if (pdfExpected || documentCandidate) {
+			extracted = await extractAnyDocContent(bytes, mimeType, finalUrl, controller.signal, options.documentConverter);
+		} else {
+			const source = decodeText(bytes, contentType, mimeType);
+			extracted = await extractWithDeadline(source, mimeType, xTarget ? normalized : { ...normalized, url: finalUrl }, controller.signal);
+			if (normalized.readable && (mimeType === "text/html" || mimeType === "application/xhtml+xml") &&
+				!xTarget && !parseXUrl(finalUrl) && !parseYouTubeUrl(finalUrl)) {
+				warnings = htmlWarnings(source, extracted);
+			}
+		}
 		return completed(finishContent(extracted, normalized, {
-			url: url.url.href, ...(contentType ? { contentType } : {}), status: response.status, redirectCount, bytesRead: bytes.byteLength,
-		}, options.now));
+			url: finalUrl, ...(contentType ? { contentType } : {}), status: response.status, redirectCount, bytesRead: bytes.byteLength,
+		}, options.now, warnings));
 	} catch (error) {
 		throw interruption(error) ?? mapFetchFailure(error);
 	} finally {
@@ -265,21 +240,6 @@ function finishContent(
 		warnings: [
 			...notices,
 			...(extracted.extraction === "x-post" ? [FOCAL_X_WARNING] : []),
-			...(extracted.fellBackToRaw ? [{ code: "raw-fallback" as const, message: "Readable extraction failed; bounded raw HTML was returned" }] : []),
-		],
-		...(extracted.fellBackToRaw ? { fellBackToRaw: true } : {}),
-	};
-}
-
-function pageContent(extracted: FetchedContent, request: NormalizedFetchRequest): FetchedContent {
-	const sliced = sliceOutput(extracted.content, request.offset, request.maxLength, extracted.totalCharacters);
-	return {
-		...extracted,
-		content: sliced.content, offset: sliced.offset, truncated: sliced.truncated,
-		...(sliced.nextOffset === undefined ? {} : { nextOffset: sliced.nextOffset }),
-		warnings: [
-			...extracted.warnings,
-			...(sliced.truncated ? [{ code: "truncated" as const, message: sliced.pagingLimitReached ? "Content was truncated at the maximum paging offset" : "Content was truncated to the configured output bound" }] : []),
 		],
 	};
 }
@@ -384,10 +344,10 @@ export function validateFetchRequest(request: FetchRequest): NormalizedFetchRequ
 	return {
 		url,
 		maxLength,
+		find: validateFind(request.find, maxLength),
 		offset,
 		format,
 		readable: request.readable ?? true,
-		allowRawHtmlFallback: request.allowRawHtmlFallback ?? true,
 		maxPages,
 		captionLanguage,
 		xMode: request.xMode,
@@ -515,7 +475,7 @@ async function extractWithDeadline(
 			resolve(message.result);
 		});
 		try {
-			worker.postMessage({ sourceText, mimeType, request });
+			worker.postMessage({ sourceText, request: { url: request.url, format: request.format, readable: request.readable } });
 		} catch (error) {
 			fail(new SafeFetchError({ kind: "extraction", message: "Local content extraction could not start", cause: error }));
 		}
@@ -562,57 +522,6 @@ async function readBoundedBody(body: ResponseBody | null, maxBytes: number, sign
 		offset += chunk.byteLength;
 	}
 	return result;
-}
-
-function isHighSurrogate(code: number): boolean {
-	return code >= 0xd800 && code <= 0xdbff;
-}
-
-function isLowSurrogate(code: number): boolean {
-	return code >= 0xdc00 && code <= 0xdfff;
-}
-
-/** Keep a slice boundary out of the middle of a UTF-16 surrogate pair. */
-export function safeSliceEnd(value: string, end: number): number {
-	return end > 0 && end < value.length && isHighSurrogate(value.charCodeAt(end - 1)) && isLowSurrogate(value.charCodeAt(end)) ? end - 1 : end;
-}
-
-function sliceOutput(content: string, requestedOffset: number, maxLength: number, totalCharacters = content.length): { content: string; offset: number; truncated: boolean; nextOffset?: number; pagingLimitReached?: boolean } {
-	// A caller-selected offset may land inside a surrogate pair; skip the low
-	// half so a page never starts with an unpaired code unit.
-	const offset = requestedOffset > 0 && requestedOffset < content.length && isLowSurrogate(content.charCodeAt(requestedOffset))
-		? requestedOffset + 1
-		: requestedOffset;
-	if (offset >= content.length) return { content: "", offset, truncated: offset < totalCharacters, ...(offset < totalCharacters ? { pagingLimitReached: true } : {}) };
-	const pagingEnd = safeSliceEnd(content, Math.min(content.length, MAX_FETCH_OFFSET));
-	if (offset >= pagingEnd) return { content: "", offset, truncated: true, pagingLimitReached: true };
-	const requestedEnd = Math.min(content.length, offset + maxLength, pagingEnd);
-	const end = safeSliceEnd(content, requestedEnd);
-	if (end === offset) throw new SafeFetchError({ kind: "invalidRequest", message: "This character requires a maxLength of at least 2 UTF-16 units" });
-	const candidate = content.slice(offset, end);
-	const bounded = boundUtf8(candidate, MAX_OUTPUT_BYTES);
-	const consumed = offset + bounded.length;
-	const truncated = consumed < totalCharacters;
-	const pagingLimitReached = truncated && consumed >= pagingEnd;
-	return {
-		content: bounded,
-		offset,
-		truncated,
-		...(truncated && !pagingLimitReached ? { nextOffset: consumed } : {}),
-		...(pagingLimitReached ? { pagingLimitReached: true } : {}),
-	};
-}
-
-export function boundUtf8(value: string, maxBytes: number): string {
-	if (new TextEncoder().encode(value).byteLength <= maxBytes) return value;
-	let low = 0;
-	let high = value.length;
-	while (low < high) {
-		const middle = Math.ceil((low + high) / 2);
-		if (new TextEncoder().encode(value.slice(0, middle)).byteLength <= maxBytes) low = middle;
-		else high = middle - 1;
-	}
-	return value.slice(0, safeSliceEnd(value, low));
 }
 
 function boundText(value: string, maxLength: number): string {

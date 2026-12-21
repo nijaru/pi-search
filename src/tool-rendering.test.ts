@@ -71,7 +71,7 @@ describe("web tool transcript rows", () => {
 		row.updateResult({ content: [], details: page, isError: false });
 		expect(transcript(row).trim()).toEndWith("200 OK · 384ms");
 		expect(transcript(row)).not.toContain("!");
-		const warnings = [...page.warnings, { code: "raw-fallback", message: "Raw HTML" }];
+		const warnings = [...page.warnings, { code: "partial", message: "Incomplete HTML" }];
 		row.updateResult({ content: [], details: { ...page, warnings }, isError: false });
 		expect(transcript(row).trim()).toEndWith("! 200 OK · 384ms · 1 warning");
 	});

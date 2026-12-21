@@ -6,10 +6,10 @@ import { MAX_X_REPLIES } from "./x-public";
 
 /** Page length and offset do not affect extraction identity. */
 export type FetchSnapshotRequest = Pick<FetchRequest,
-	"url" | "format" | "readable" | "allowRawHtmlFallback" | "maxPages" | "captionLanguage" | "xMode" | "xReplies"
+	"url" | "format" | "readable" | "maxPages" | "captionLanguage" | "xMode" | "xReplies"
 >;
 type SnapshotControls = Omit<FetchSnapshotRequest, "url">;
-const CONTROL_KEYS = ["format", "readable", "allowRawHtmlFallback", "maxPages", "captionLanguage", "xMode", "xReplies"] as const;
+const CONTROL_KEYS = ["format", "readable", "maxPages", "captionLanguage", "xMode", "xReplies"] as const;
 
 export interface FetchSnapshots {
 	/** Retain an unsliced, extraction-bounded result. Oversized results are not retained. */
@@ -40,7 +40,7 @@ function snapshotUrl(request: FetchSnapshotRequest): string {
 function extractionControls(request: FetchSnapshotRequest): SnapshotControls {
 	return {
 		format: request.format ?? "markdown", readable: request.readable ?? true,
-		allowRawHtmlFallback: request.allowRawHtmlFallback ?? true, maxPages: request.maxPages,
+		maxPages: request.maxPages,
 		captionLanguage: request.captionLanguage?.trim() ?? "en", xMode: request.xMode,
 		xReplies: request.xMode === "public" ? request.xReplies ?? MAX_X_REPLIES : request.xReplies,
 	};

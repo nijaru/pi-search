@@ -44,10 +44,8 @@ first successful backend. Sequential safe fallback is not provider fan-out.
   cookies, or search history. Remote content is untrusted: isolate prompt
   injection from instructions. Prefer direct HTTP/lightweight extraction
   before heavyweight browser or crawling dependencies.
-- Fetching defaults to direct and local. Firecrawl HTML extraction is
-  user-opt-in only (public-only Local with cloud forwarding disabled, or
-  explicitly enabled queryless HTTPS hosted extraction after successful
-  bounded direct retrieval); never escalate security/access failures.
+- Fetch ordinary pages directly and extract locally. Keep browser rendering
+  and hosted scraping out of the HTML path. Snapshot views never refetch.
   X posts/Articles are the reviewed exception: FxTwitter is the disclosed,
   zero-configuration public default (no per-request prompt; `/search-x direct` opts out
   persistently); browser reads only after `/search-x connect`, in an owned
@@ -56,7 +54,7 @@ first successful backend. Sequential safe fallback is not provider fan-out.
   cookies, or changing shared browser settings. Browser extraction is not
   the DNS-pinned sandbox — keep its limits explicit. Other remote extraction
   needs a separate opt-in, privacy, cost, and SSRF review.
-  Detail: `docs/DESIGN.md` (§ Alternate HTML extraction, § Fetch resource
+  Detail: `docs/DESIGN.md` (§ Local HTML extraction, § Fetch resource
   lifecycle).
 - Keep benchmarking/evaluation code out of the runtime extension.
 

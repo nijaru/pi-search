@@ -30,14 +30,13 @@ works.
   dependencies on supported platforms; offline source tests alone do not
   establish installation compatibility.
 
-## Keyless search and extraction follow-up
+## Keyless search follow-up
 
 - Live-smoke Firecrawl keyless REST search with the documented single-direction domain filter. The offline adapter covers the contract and safe quota rejection; live quota behavior should be observed naturally, not induced by exhausting quota. It sends the query and selected domain filter to the hosted provider, never an account credential.
-- Live-smoke the optional Firecrawl Local and Cloud HTML extraction paths. Verify public-only browser isolation, cloud forwarding disabled for Local, real response metadata, cancellation and process cleanup. Neither fallback is enabled by default.
 
 ## Outside current ownership
 
-- General authenticated browsing, crawling and provider fan-out. Selected X posts/Articles and opt-in Firecrawl HTML extraction are the bounded exceptions documented in the [fetch guide](fetch.md).
+- General authenticated browsing, crawling and provider fan-out. Selected X posts/Articles are the bounded exception documented in the [fetch guide](fetch.md).
 - Video downloads/frames, visual analysis, and OCR: use explicit Bash,
   `yt-dlp`, `ffmpeg`, or a dedicated vision workflow.
 - Local filesystem/repository work and implicit GitHub cloning: use `read`,

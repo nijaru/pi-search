@@ -202,13 +202,13 @@ describe("web_fetch tool", () => {
 		const snapshotId = first.details!.snapshotId!;
 		for (const changed of [
 			{ url: "https://other.test/" }, { format: "text" as const }, { readable: false },
-			{ allowRawHtmlFallback: false }, { maxPages: 1 }, { captionLanguage: "fr" }, { xMode: "direct" as const },
+			{ maxPages: 1 }, { captionLanguage: "fr" }, { xMode: "direct" as const },
 		]) {
 			await expect(tool.execute("mismatch", { ...params, snapshotId, ...changed }, undefined, undefined, {} as never)).rejects.toMatchObject({ code: "WEB_FETCH_SNAPSHOT_MISMATCH" });
 		}
 		await expect(tool.execute("unknown", { ...params, snapshotId: "unknown" }, undefined, undefined, {} as never)).rejects.toMatchObject({ code: "WEB_FETCH_SNAPSHOT_UNAVAILABLE" });
 		await expect(tool.execute("invalid", { ...params, snapshotId: "" }, undefined, undefined, {} as never)).rejects.toMatchObject({ code: "WEB_FETCH_INVALID_REQUEST" });
-		const defaults = await tool.execute("defaults", { ...params, snapshotId, format: "markdown", readable: true, allowRawHtmlFallback: true, captionLanguage: "en", maxLength: 4, offset: 2 }, undefined, undefined, {} as never);
+		const defaults = await tool.execute("defaults", { ...params, snapshotId, format: "markdown", readable: true, captionLanguage: "en", maxLength: 4, offset: 2 }, undefined, undefined, {} as never);
 		expect(defaults.details!.content).toBe("mote");
 		expect(calls).toBe(1);
 	});

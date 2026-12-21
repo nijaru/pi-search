@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import type { FetchedContent } from "./contracts";
 import { createFetchSnapshots } from "./fetch-snapshots";
 
-const request = { url: "https://example.test/", format: "text" as const, readable: true, allowRawHtmlFallback: true, captionLanguage: "en" };
+const request = { url: "https://example.test/", format: "text" as const, readable: true, captionLanguage: "en" };
 function result(content = "evidence"): FetchedContent {
 	return {
 		url: request.url, content, contentTrust: "untrusted", outputFormat: "text", extraction: "plain-text",

@@ -26,6 +26,24 @@ By default, `web_fetch` reads public HTTP(S) pages directly and extracts Markdow
 Use Bash, `git`, `gh`, `yt-dlp`, `ffmpeg`, or a browser workflow for local
 files, repository operations, video downloads/frames, OCR, and JS-only pages.
 
+## Find a passage or section
+
+```json
+{"url":"https://example.com/reference","find":"AbortSignal.any()"}
+```
+
+`find` matches literal text without regard to case (1–256 UTF-16 units). It
+searches the bounded extraction, not the original HTML or hidden page content.
+Results merge nearby hits into up to eight passages with up to 4,000 source
+characters total, or `maxLength` if smaller. Labels show the passage start
+(`@offset`) and the nearest preceding Markdown heading when available.
+Use the returned continuation to search from the first undisplayed hit.
+A miss says nothing about material outside the extraction.
+
+The first page of a long Markdown document lists up to 12 headings (levels
+1–4, excluding fenced code). To jump to a heading or expand a passage, pass its
+numeric `offset` and the same `url` and `snapshotId`, **without** `find`.
+
 ## Stable fetch paging
 
 A page with a `nextOffset` is normal pagination. The transcript shows `truncated` only when the output was cut short and no continuation is available. Other warnings still count.
@@ -41,7 +59,7 @@ Repeat the original requested URL, not a redirected URL; equivalent URL
 spellings (host casing, default port, fragment) identify the same extraction.
 Omit extraction controls to inherit them. If you supply `format`, `readable`,
 PDF/caption settings, or X options, they must match the retained extraction.
-Only `offset` and `maxLength` change its paging. Missing, expired, evicted, or mismatched
+Change `find`, `offset` or `maxLength` without fetching again. Missing, expired, evicted, or mismatched
 snapshots fail explicitly; they never silently refetch. Omit `snapshotId` to
 request a fresh live extraction.
 
@@ -55,33 +73,19 @@ ID, next offset and any explicit page length. X disconnect/direct-only changes s
 browser reads, not access to content already retained in this local instance;
 reload or shutdown clears that evidence along with all other snapshots.
 
-## Optional HTML extraction fallback
+## Reading HTML locally
 
-Direct, bounded extraction remains the default and labels detected access walls or incomplete readable HTML. To try Firecrawl Local for
-HTML that yields no readable article, raw fallback, or a small JavaScript shell,
-install the upstream `firecrawl-local` binary and add this to `~/.pi/agent/pi-search/config.json`:
+The direct request prefers site-provided Markdown. For HTML, the local worker
+uses the page's main region or Readability, falling back to cleaned body content.
+It preserves code fences, basic tables and relative HTTP links. Access walls
+and likely JavaScript shells get warnings; a script-only page fails explicitly.
+Use a separate browser workflow for pages that require rendering. To request
+source HTML explicitly, pass `"format":"html","readable":false`.
 
-```json
-{"fetch":{"firecrawlLocal":true}}
-```
-
-On macOS/Linux, the extension owns the subprocess, uses `--public-only` and
-`FIRECRAWL_CLOUD=off`, isolates per-call files and saved-login lookup, and bounds its output and lifetime. Firecrawl Local
-controls its own network and browser isolation; it does not use pi-search's
-DNS-pinned transport. No existing browser session is shared. If you instead
-choose `{"fetch":{"allowRemoteExtraction":true}}`, eligible HTTPS page URLs
-without queries or custom ports may be sent to Firecrawl's hosted keyless API.
-This discloses the URL and consumes hosted quota. Neither option is enabled by
-default; if both are set, local takes precedence without automatic cloud
-escalation after local errors. The corresponding environment overrides are
-`PI_SEARCH_FIRECRAWL_LOCAL=1` and `PI_SEARCH_ALLOW_REMOTE_EXTRACTION=1`.
-
-Alternate extraction is Markdown-only, after a successful public HTML fetch.
-It does not override explicit raw/text/HTML requests, X/YouTube readers,
-documents, blocked redirects, transport errors, or detected access walls.
-The output identifies the extractor and final URL, with the same snapshot
-and output limits as ordinary fetch. Internal browser requests are not
-included in the direct transport byte and redirect counts.
+**Migration:** Remove the old `fetch` config block and unset
+`PI_SEARCH_FIRECRAWL_LOCAL` and `PI_SEARCH_ALLOW_REMOTE_EXTRACTION`. Neither
+Firecrawl Local nor hosted scraping is invoked. Remove `allowRawHtmlFallback`
+from tool calls. Firecrawl search and local AnyDoc conversion are unchanged.
 
 ## X posts, threads, and Articles
 
