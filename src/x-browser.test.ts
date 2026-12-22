@@ -224,6 +224,9 @@ describe("existing-browser consent and ownership", () => {
 			});
 			await fixture.created.promise;
 			await expect(creating).rejects.toThrow("timed out");
+			await expect(connection.send("Target.createTarget", {}, undefined, {
+				onLateResult: () => {},
+			})).rejects.toThrow("unresolved");
 			fixture.release.resolve();
 			await cleaned.promise;
 			expect([...fixture.tabs]).toEqual(["user-tab"]);

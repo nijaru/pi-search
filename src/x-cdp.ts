@@ -69,6 +69,10 @@ export class XBrowserConnection {
 	get connected(): boolean { return this.socket.readyState === WebSocket.OPEN; }
 	send<T = Record<string, never>>(method: string, params: object = {}, sessionId?: string, options: CommandOptions<T> = {}): Promise<T> {
 		if (!this.connected) return Promise.reject(new Error("Browser disconnected"));
+		// Keep the late cleanup alive, but don't accumulate abandoned tab creations.
+		if (options.onLateResult && [...this.pending.values()].some(command => command.expired)) {
+			return Promise.reject(new Error("Previous browser tab creation is unresolved. Wait for cleanup or reconnect."));
+		}
 		const id = ++this.nextId;
 		return new Promise<T>((resolve, reject) => {
 			const timer = setTimeout(() => {

@@ -28,6 +28,10 @@ function emptyBody(spies?: { cancel?: () => void; destroy?: () => void }): Respo
 describe("SSRF and direct redirect boundary", () => {
 	it("rejects literal private, link-local, loopback, IPv6, and mapped addresses before transport", async () => {
 		for (const url of [
+			"http://192.0.0.1/",
+			"http://192.0.2.1/",
+			"http://255.255.255.255/",
+			"http://[2001:1ff::1]/",
 			"http://127.0.0.1/",
 			"http://169.254.169.254/latest/meta-data",
 			"http://[::1]/",
@@ -43,6 +47,12 @@ describe("SSRF and direct redirect boundary", () => {
 			"http://[100:0:0:1::1]/",
 		]) {
 			await expect(validateRemoteUrl(url)).rejects.toMatchObject({ kind: "ssrf" });
+		}
+	});
+
+	it("does not classify the whole 192.0/16 as special-purpose", async () => {
+		for (const address of ["192.0.1.1", "192.0.3.1"]) {
+			await expect(validateRemoteUrl(`https://${address}/`)).resolves.toMatchObject({ address });
 		}
 	});
 

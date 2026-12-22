@@ -215,22 +215,21 @@ function assertPublicAddress(address: string): void {
 function isBlockedIPv4(address: string): boolean {
 	const parts = address.split(".").map(Number);
 	if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return true;
-	const [a, b, c, d] = parts;
+	const [a, b, c] = parts;
 	return a === 0 ||
 		a === 10 ||
 		a === 127 ||
 		(a === 100 && b >= 64 && b <= 127) ||
 		(a === 169 && b === 254) ||
 		(a === 172 && b >= 16 && b <= 31) ||
-		(a === 192 && b === 0) ||
+		(a === 192 && b === 0 && c === 0) ||
 		(a === 192 && b === 168) ||
 		(a === 192 && b === 88 && c === 99) ||
 		(a === 192 && b === 0 && c === 2) ||
 		(a === 198 && b >= 18 && b <= 19) ||
 		(a === 198 && b === 51 && c === 100) ||
 		(a === 203 && b === 0 && c === 113) ||
-		a >= 224 ||
-		(a === 255 && b === 255 && c === 255 && d === 255);
+		a >= 224;
 }
 
 function isBlockedIPv6(address: string): boolean {
@@ -252,15 +251,6 @@ function isBlockedIPv6(address: string): boolean {
 		[[0x0064, 0xff9b, 0x0001], 48], // 64:ff9b:1::/48 (NAT64 local-use)
 		[[0x0100], 64], // 100::/64 discard-only
 		[[0x2001, 0x0000], 23], // 2001::/23 IETF protocol assignments
-		[[0x2001, 0x0000], 32], // Teredo
-		[[0x2001, 0x0001], 32], // PCP anycast / special use
-		[[0x2001, 0x0002], 48], // benchmarking
-		[[0x2001, 0x0003], 32], // AMT
-		[[0x2001, 0x0004], 48], // AS112-v4
-		[[0x2001, 0x0005], 48], // AS112-v6
-		[[0x2001, 0x0008], 32], // ORCHID
-		[[0x2001, 0x0010], 28], // ORCHIDv2 range
-		[[0x2001, 0x0020], 28], // ORCHIDv2 range
 		[[0x2001, 0x0db8], 32], // documentation
 		[[0x2002], 16], // 6to4
 		[[0x3fff, 0x0000], 20], // documentation
