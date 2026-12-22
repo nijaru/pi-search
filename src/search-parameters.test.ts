@@ -21,6 +21,18 @@ test("search schema exposes only task-level controls", () => {
 	}
 });
 
+test("advertise arrays only when a route can rank a batch", () => {
+	const provider = evidenceProvider(async request => result(request));
+	const batchTool = createWebSearchTool({ ...provider, capabilities: { batch: true } });
+	expect(Check(batchTool.parameters, { query: ["a", "b"] })).toBe(true);
+	for (const supportsBatch of [false, true]) {
+		const tool = createWebSearchTool(provider, { supportsBatch });
+		expect(Check(tool.parameters, { query: "a" })).toBe(true);
+		expect(Check(tool.parameters, { query: ["a", "b"] })).toBe(supportsBatch);
+		expect(JSON.stringify(tool.parameters).includes("batch")).toBe(supportsBatch);
+	}
+});
+
 test("batch input is bounded and never flattened into a single-query provider", async () => {
 	expect(Check(WebSearchParameters, { query: ["a", "b", "c"] })).toBe(true);
 	for (const query of [[], ["a", "b", "c", "d"], ["a", "a"], ["a", 42]]) {

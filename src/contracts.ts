@@ -364,7 +364,7 @@ export interface SearchResponse {
 	readonly results: readonly SearchResult[];
 	/** Optional provider-grounded answer aligned with `results`. */
 	readonly answer?: SearchAnswer;
-	/** Bounded source pages fetched after search when requested. */
+	/** Legacy transcript pages for replay only. New searches return evidence; web_fetch owns page retrieval. */
 	readonly sourceContents?: readonly FetchedContent[];
 	/** Configured product identifier, without credential or account names. */
 	readonly product?: string;

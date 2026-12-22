@@ -57,10 +57,17 @@ describe("X fetch routing and bounds", () => {
 
 	it("does not let tool arguments override a persistent direct-only user policy", async () => {
 		const calls: string[] = [];
-		const result = await fetchContent({ url, xMode: "public" }, undefined, {
+		const options = {
 			lookup, transport: transport({ direct: true }, calls),
 			xBrowser: reader(async () => { throw new Error("must not use the browser"); }, "direct"),
-		});
+		};
+		for (const xMode of ["public", "browser"] as const) {
+			await expect(fetchContent({ url, xMode }, undefined, options)).rejects.toMatchObject({
+				kind: "invalidRequest", message: expect.stringContaining("/search-x"),
+			});
+		}
+		expect(calls).toEqual([]);
+		const result = await fetchContent({ url, xMode: "auto" }, undefined, options);
 		expect(calls).toEqual([url]);
 		expect(result.extraction).toBe("plain-text");
 	});

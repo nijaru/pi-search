@@ -23,6 +23,28 @@ const transport: DirectTransport = async () => ({
 });
 
 describe("web_fetch tool", () => {
+	it("strips terminal controls before snapshot paging and matching", async () => {
+		const url = "https://example.test/";
+		const tool = createWebFetchTool({
+			lookup, snapshots: createFetchSnapshots(),
+			transport: async () => ({
+				status: 200, statusText: "OK", headers: new Headers({ "content-type": "text/plain" }),
+				body: body("one\x1b[2J\x1b]0;title\x07two\nthree"),
+			}),
+		});
+		const run = (params: { maxLength?: number; snapshotId?: string; offset?: number; find?: string }) =>
+			tool.execute("page", { url, ...params }, undefined, undefined, {} as never);
+		const first = await run({ maxLength: 4 });
+		expect(first.details).toMatchObject({ content: "onet", nextOffset: 4, totalCharacters: 12 });
+		const snapshotId = first.details!.snapshotId!;
+		expect(snapshotId).toBeTruthy();
+		const next = await run({ snapshotId, offset: 4 });
+		expect(next.details!.content).toBe("wo\nthree");
+		const match = await run({ snapshotId, find: "onetwo" });
+		expect(match.details!.content).toContain("onetwo\nthree");
+		expect(JSON.stringify(match.content)).not.toContain("\\u001b");
+	});
+
 	it("registers and fences fetched content as untrusted data", async () => {
 		const registered: string[] = [];
 		registerWebFetch(

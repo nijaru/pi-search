@@ -70,6 +70,7 @@ The search tool returns evidence only, with at most eight sources by default
 (up to 20 explicitly) and 1,000 characters per excerpt. Backend-generated answers
 are not exposed; Pi owns synthesis.
 
+The tool advertises query arrays only when a configured route supports batching.
 Queries are limited to 2,000 characters, including ` | ` separators in a batch.
 
 Most calls need only a query. Add an optional `objective` when it helps

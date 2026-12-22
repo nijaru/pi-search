@@ -152,7 +152,7 @@ have X tabs open, close the other profiles' X tabs before reading.
 
 - `/search-x status` reports the mode and authorization state.
 - `/search-x public` prefers FxTwitter without using the browser.
-- `/search-x direct` persistently disables both extra paths. Tool arguments cannot override this user policy.
+- `/search-x direct` persistently disables both extra paths. Explicit `public` or `browser` requests then fail before fetching. Omit `xMode` or use `auto` to follow the policy.
 - `/search-x auto` restores browser-first, otherwise-public routing.
 - `/search-x disconnect` revokes extension access while preserving the selected
   mode. Your browser, X login, and remote-debugging setting remain unchanged.

@@ -19,7 +19,7 @@ export const WebFetchParameters = Type.Object({
 	),
 	offset: Type.Optional(Type.Integer({ minimum: 0, maximum: MAX_FETCH_OFFSET, description: `Character offset for bounded paging (0-${MAX_FETCH_OFFSET})` })),
 	format: Type.Optional(FetchFormatSchema),
-	xMode: Type.Optional(Type.Enum(["auto", "public", "browser", "direct"] as const, { type: "string", description: "X URLs: auto prefers your authorized browser, otherwise free FxTwitter (sends the post ID). public uses FxTwitter; browser requires /search-x connect; direct bypasses both. No paid fallback." })),
+	xMode: Type.Optional(Type.Enum(["auto", "public", "browser", "direct"] as const, { type: "string", description: "X URLs: direct-only user policy blocks public and browser. Otherwise auto prefers your authorized browser, otherwise free FxTwitter (sends the post ID). public uses FxTwitter; browser requires /search-x connect; direct bypasses both. No paid fallback." })),
 	xReplies: Type.Optional(Type.Integer({ minimum: 0, maximum: MAX_X_REPLIES, description: `Public X reply limit (0-${MAX_X_REPLIES}, default ${MAX_X_REPLIES}). Conversation pages are followed automatically within request/time/size limits. Zero reads only the author thread. Explicit use requires xMode public and a publishing post URL. Coverage is not guaranteed; no browser or paid API is used.` })),
 	maxPages: Type.Optional(Type.Integer({ minimum: 1, maximum: 500, description: "Maximum PDF pages to parse with the bounded page-limited PDF path" })),
 	captionLanguage: Type.Optional(Type.String({ minLength: 1, maxLength: 32, description: "YouTube caption language (default en)" })),

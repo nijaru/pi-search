@@ -19,6 +19,7 @@ import {
 	type DocumentConverter,
 } from "./anydoc";
 
+import { stripControlText } from "./render-text";
 import { DEFAULT_MAX_LENGTH, MAX_FETCH_LENGTH, MAX_FETCH_OFFSET, pageContent, safeSliceEnd, validateFind } from "./fetch-view";
 export { MAX_FETCH_LENGTH, MAX_FETCH_OFFSET } from "./fetch-view";
 
@@ -139,7 +140,9 @@ async function fetchLiveContent(
 		const xDefaultMode = xTarget ? xBrowser?.mode ?? "auto" : "direct";
 		// A persistent user-selected direct-only policy cannot be overridden by a tool call.
 		const xMode = xDefaultMode === "direct" ? "direct" : normalized.xMode ?? xDefaultMode;
-		if (normalized.xReplies !== undefined && xMode !== "public") throw new SafeFetchError({ kind: "invalidRequest", message: "X replies require public mode; your direct-only policy must be changed with /search-x public first" });
+		if (xTarget && xMode === "direct" && (normalized.xMode === "public" || normalized.xMode === "browser")) {
+			throw new SafeFetchError({ kind: "invalidRequest", message: "The user's /search-x direct policy blocks public and browser reads. Omit xMode and xReplies for a direct fetch." });
+		}
 		if (xTarget && xMode !== "direct") {
 			return completed(await fetchXContent(xTarget, xMode, normalized, controller.signal, options, maxResponseBytes, xBrowser));
 		}
@@ -225,18 +228,17 @@ function finishContent(
 	now: () => Date = () => new Date(),
 	notices: readonly FetchWarning[] = [],
 ): FetchedContent {
-	// Retain only the existing reachable extraction range, never imply that the
-	// snapshot contains text past this cap. totalCharacters still reports what
-	// the extractor actually produced, so the terminal page stays truncated.
-	const content = extracted.content.slice(0, safeSliceEnd(extracted.content, MAX_FETCH_OFFSET));
+	// Snapshots, find and continuation offsets must all address the same sanitized text.
+	const text = stripControlText(extracted.content);
+	const content = text.slice(0, safeSliceEnd(text, MAX_FETCH_OFFSET));
 	return {
 		...metadata,
 		...(metadata.url === request.url ? {} : { sourceUrl: request.url }),
-		...(extracted.title === undefined ? {} : { title: boundText(extracted.title, MAX_TITLE_LENGTH) }),
+		...(extracted.title === undefined ? {} : { title: boundText(stripControlText(extracted.title), MAX_TITLE_LENGTH) }),
 		content, contentTrust: "untrusted", outputFormat: extracted.outputFormat,
-		extraction: extracted.extraction, fetchedAt: now().toISOString(), truncated: content.length < extracted.content.length, offset: 0,
+		extraction: extracted.extraction, fetchedAt: now().toISOString(), truncated: content.length < text.length, offset: 0,
 		...(extracted.documentFormat === undefined ? {} : { documentFormat: extracted.documentFormat }),
-		totalCharacters: extracted.content.length,
+		totalCharacters: text.length,
 		warnings: [
 			...notices,
 			...(extracted.extraction === "x-post" ? [FOCAL_X_WARNING] : []),
